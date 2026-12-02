@@ -122,8 +122,16 @@ function buildSnapshot(accessRows, auditRows) {
  *  与 gemini-3-8-flash 正属此类（12-01 死、11-30 还在出货 ⇒ 整窗 produced>0 ⇒ 不进清单），
  *  这正是连续两班靠人工逐名核对 sim.log 的根因。
  *  补的判据：按轮次看**尾部连续**「该轮失败且零产出」的轮次数（tailFailZeroProdStreak）。
- *  阈值取 ≥3 轮：现网数据实测——被封锁的 luna/gemini 尾部连续 13~26 轮，
- *  而仍正常出货的 flaky 模型（sensenova 三模型限流族）尾部仅 1~2 轮，两族可清晰区分。
+ *  阈值取 ≥3 轮，且**尾部错误必须全是硬失败**（见下）。
+ *
+ * ★★「连续失败」本身不足以判死（t000064 校准，现网数据实测得出）：sensenova/deepseek-flash 这类
+ *  **限流族**尾部也能连败 5 轮（全是 HTTP 429），但它仍偶有产出、属「限流噪音」按 p000067 不立案；
+ *  而真断供的模型尾部是**同一种硬错误**且从不产出。⇒ 追加第二个条件：尾部连续段的错误
+ *  **必须全是硬失败**（HTTP 4xx / 5xx / 上游明确拒绝），出现 429 / timeout / 内容层形态即**不判死**。
+ *  现网校准数据（尾部段错误类型分布）：
+ *   - 真断供（尾部全同一种硬错误）：sensenova/glm-5.2 117 轮全 400、apinex 三模型 21 轮全 402、
+ *     openrouter 下架族 20~61 轮全 404、coarena 两模型 13 轮全 400、opencode 31 轮全 403。
+ *   - 仍活着（尾部混形态）：sensenova/deepseek-flash 5 轮全 429、openrouter/flint 3 轮混 timeout+内容层。
  *  两个清单互不替代：producedZero 管「整窗没活过」，tailStreak 管「中途死透」，并集才是完整视图。
  */
 function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStreakMin = 3 } = {}) {
@@ -156,6 +164,7 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStrea
         at: r.at,
         produced: Object.prototype.hasOwnProperty.call(r.gen || {}, model),
         failed: Object.prototype.hasOwnProperty.call(r.failures || {}, model),
+        error: (r.failures || {})[model] || null,
       });
     }
   }
@@ -171,20 +180,47 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStrea
     .sort((a, b) => b.failRuns - a.failRuns);
 
   // 尾部连续「失败且零产出」轮次数：从最新一轮往回数，遇「该轮有产出」或「该轮未失败」即停。
+  // ★★并追加「尾部全是硬失败」条件：限流族（429）/超时/内容层形态不判死（见文件头注释的校准数据）。
   const tailStreak = [...byModel.entries()]
     .map(([model, m]) => {
       let streak = 0;
+      const errs = [];
       for (let i = m.tail.length - 1; i >= 0; i -= 1) {
         const e = m.tail[i];
-        if (e.failed && !e.produced) streak += 1;
+        if (e.failed && !e.produced) { streak += 1; errs.push(e.error); }
         else break;
       }
-      return { model, streak, lastProducedAt: lastProducedAt(m), lastError: m.lastError, lastFailedAt: m.lastFailedAt };
+      const hardAll = errs.length > 0 && errs.every((x) => isHardFailure(x));
+      return {
+        model,
+        streak,
+        hardFailures: hardAll ? streak : 0,
+        lastProducedAt: lastProducedAt(m),
+        lastError: m.lastError,
+        lastFailedAt: m.lastFailedAt,
+      };
     })
-    .filter((x) => x.streak >= tailStreakMin)
+    .filter((x) => x.streak >= tailStreakMin && x.hardFailures >= tailStreakMin)
     .sort((a, b) => b.streak - a.streak);
 
   return { windowDays, producedZero, tailStreak, tailStreakMin };
+}
+
+/** 硬失败判定：上游**明确拒绝**该模型（HTTP 4xx 且非 429）⇒ 判死候选。
+ *  排除项（都是瞬时噪音，不判死）：
+ *   - HTTP 429 限流（p000067：撞限流窗口不是模型慢/不可用；限流族仍偶有产出）；
+ *   - HTTP 5xx 上游临时不可用（可自愈）；
+ *   - timeout / exception 网络抖动；
+ *   - 内容层形态（content_* / body_no_choice / empty_content：p000077 与 p000078
+ *     的空壳/坏内容，属推理预算或模型产出问题，不是模型不可用）。
+ *  校准依据见文件头注释的现网尾部错误类型分布。 */
+function isHardFailure(err) {
+  const s = String(err == null ? '' : err);
+  const m = /^HTTP\s+(\d{3})/.exec(s);
+  if (!m) return false;               // 非 HTTP 形态（timeout/exception/content_*）⇒ 不判死
+  const code = Number(m[1]);
+  if (code === 429) return false;     // 限流 ⇒ 不判死
+  return code >= 400 && code < 500;   // 4xx（429 已排除）⇒ 上游明确拒绝 ⇒ 判死候选
 }
 
 /** 该模型最近一次有产出的轮次时间（无则 null） */

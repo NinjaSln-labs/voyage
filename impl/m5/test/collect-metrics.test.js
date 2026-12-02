@@ -222,6 +222,47 @@ test('池内模型「中途死透」检测（t000064）：尾部连续失败零�
   // 反例：限流族尾部不构成连续失败零产出 ⇒ 不得误报
   assert.ok(!mh.tailStreak.some(x => x.model === 'sensenova/kimi-k3'), 'flaky 但仍在出货的模型不得误报');
 
+  // ★★限流族连续失败也能达阈值但**不得判死**（现网校准：sensenova/deepseek-flash 尾部连败 5 轮全 429，
+  //   属 p000067 限流噪音、仍偶有产出）⇒ 尾部错误必须全是硬失败（4xx 且非 429）。
+  const rateLimited = buildModelHealth([
+    { at: '2026-12-01T20:00:00.000Z', gen: { 'sensenova/deepseek-flash': 2 }, failures: {} },
+    { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'sensenova/deepseek-flash': 'HTTP 429: tpm' } },
+    { at: '2026-12-02T04:00:00.000Z', gen: {}, failures: { 'sensenova/deepseek-flash': 'HTTP 429: tpm' } },
+    { at: '2026-12-02T06:00:00.000Z', gen: {}, failures: { 'sensenova/deepseek-flash': 'HTTP 429: tpm' } },
+  ], { now });
+  assert.deepStrictEqual(rateLimited.tailStreak.map(x => x.model), [], '限流族（429）连续失败不得判死');
+
+  // 超时/内容层形态同样不判死（p000077 空壳 / p000078 推理预算问题）
+  const transient = buildModelHealth([
+    { at: '2026-12-01T20:00:00.000Z', gen: {}, failures: { 'x/timeout': 'timeout' } },
+    { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'x/timeout': 'timeout' } },
+    { at: '2026-12-02T04:00:00.000Z', gen: {}, failures: { 'x/timeout': 'timeout' } },
+  ], { now });
+  assert.deepStrictEqual(transient.tailStreak.map(x => x.model), [], '超时形态不得判死');
+  const emptyShell = buildModelHealth([
+    { at: '2026-12-01T20:00:00.000Z', gen: {}, failures: { 'x/shell': 'empty_content' } },
+    { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'x/shell': 'empty_content' } },
+    { at: '2026-12-02T04:00:00.000Z', gen: {}, failures: { 'x/shell': 'empty_content' } },
+  ], { now });
+  assert.deepStrictEqual(emptyShell.tailStreak.map(x => x.model), [], '空壳/内容层形态不得判死（p000078 属推理预算问题）');
+
+  // 5xx 上游临时不可用也不判死（可自愈）
+  const server5xx = buildModelHealth([
+    { at: '2026-12-01T20:00:00.000Z', gen: {}, failures: { 'x/5xx': 'HTTP 503: upstream' } },
+    { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'x/5xx': 'HTTP 503: upstream' } },
+    { at: '2026-12-02T04:00:00.000Z', gen: {}, failures: { 'x/5xx': 'HTTP 503: upstream' } },
+  ], { now });
+  assert.deepStrictEqual(server5xx.tailStreak.map(x => x.model), [], '5xx 不得判死（可自愈）');
+
+  // 真断供（4xx 硬拒绝）必须报出
+  const hardDead = buildModelHealth([
+    { at: '2026-12-01T20:00:00.000Z', gen: {}, failures: { 'x/dead': 'HTTP 404: not_found' } },
+    { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'x/dead': 'HTTP 404: not_found' } },
+    { at: '2026-12-02T04:00:00.000Z', gen: {}, failures: { 'x/dead': 'HTTP 404: not_found' } },
+  ], { now });
+  assert.deepStrictEqual(hardDead.tailStreak.map(x => x.model), ['x/dead'], '4xx 硬拒绝须判死');
+  assert.strictEqual(hardDead.tailStreak[0].hardFailures, 3, '硬失败轮次可读');
+
   // 阈值可配，且默认 ≥3 轮；连续 2 轮不进清单
   const short = buildModelHealth([
     { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'x/m': 'HTTP 400' } },
