@@ -116,14 +116,23 @@ function buildSnapshot(accessRows, auditRows) {
  *  → 近 N 天「零产出且失败」清单。provider-health.jsonl 只到供应商粒度（run-ingress 按 p.id 记账），
  *  团队集里某个模型恒 404 零产出在日聚合里结构性不可见（p000056 那类，连续两班靠人工逐名核对）。
  *  判据按 p000056「是否出现过产出」而非失败计数；failRuns 只作持续性参考。
+ *
+ * ★t000064 补「尾部连续失败零产出」判据：producedZero 是**整窗**口径（窗口内 produced 必须为 0），
+ *  对「窗口中途死掉但早前有产出」的模型**结构性不可见**——2026-12-01 断供的 coarena/gpt-6-luna
+ *  与 gemini-3-8-flash 正属此类（12-01 死、11-30 还在出货 ⇒ 整窗 produced>0 ⇒ 不进清单），
+ *  这正是连续两班靠人工逐名核对 sim.log 的根因。
+ *  补的判据：按轮次看**尾部连续**「该轮失败且零产出」的轮次数（tailFailZeroProdStreak）。
+ *  阈值取 ≥3 轮：现网数据实测——被封锁的 luna/gemini 尾部连续 13~26 轮，
+ *  而仍正常出货的 flaky 模型（sensenova 三模型限流族）尾部仅 1~2 轮，两族可清晰区分。
+ *  两个清单互不替代：producedZero 管「整窗没活过」，tailStreak 管「中途死透」，并集才是完整视图。
  */
-function buildModelHealth(simRows, { now = Date.now(), windowDays = 7 } = {}) {
+function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStreakMin = 3 } = {}) {
   const cutoff = now - windowDays * 86400e3;
   const byModel = new Map();
   const ensure = (model) => {
     let m = byModel.get(model);
     if (!m) {
-      m = { produced: 0, failRuns: 0, failDays: new Set(), lastError: null, lastFailedAt: null };
+      m = { produced: 0, failRuns: 0, failDays: new Set(), lastError: null, lastFailedAt: null, tail: [] };
       byModel.set(model, m);
     }
     return m;
@@ -139,6 +148,16 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7 } = {}) {
       m.lastError = err;
       m.lastFailedAt = r.at;
     }
+    // 尾部序列：每轮对每个「出现过」的模型记一次产出/失败标记（供尾部连续判据用）。
+    const seen = new Set([...Object.keys(r.gen || {}), ...Object.keys(r.failures || {})]);
+    for (const model of seen) {
+      const m = ensure(model);
+      m.tail.push({
+        at: r.at,
+        produced: Object.prototype.hasOwnProperty.call(r.gen || {}, model),
+        failed: Object.prototype.hasOwnProperty.call(r.failures || {}, model),
+      });
+    }
   }
   const producedZero = [...byModel.entries()]
     .filter(([, m]) => m.produced === 0 && m.failRuns > 0)
@@ -150,7 +169,30 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7 } = {}) {
       lastFailedAt: m.lastFailedAt,
     }))
     .sort((a, b) => b.failRuns - a.failRuns);
-  return { windowDays, producedZero };
+
+  // 尾部连续「失败且零产出」轮次数：从最新一轮往回数，遇「该轮有产出」或「该轮未失败」即停。
+  const tailStreak = [...byModel.entries()]
+    .map(([model, m]) => {
+      let streak = 0;
+      for (let i = m.tail.length - 1; i >= 0; i -= 1) {
+        const e = m.tail[i];
+        if (e.failed && !e.produced) streak += 1;
+        else break;
+      }
+      return { model, streak, lastProducedAt: lastProducedAt(m), lastError: m.lastError, lastFailedAt: m.lastFailedAt };
+    })
+    .filter((x) => x.streak >= tailStreakMin)
+    .sort((a, b) => b.streak - a.streak);
+
+  return { windowDays, producedZero, tailStreak, tailStreakMin };
+}
+
+/** 该模型最近一次有产出的轮次时间（无则 null） */
+function lastProducedAt(m) {
+  for (let i = m.tail.length - 1; i >= 0; i -= 1) {
+    if (m.tail[i].produced) return m.tail[i].at;
+  }
+  return null;
 }
 
 function main() {

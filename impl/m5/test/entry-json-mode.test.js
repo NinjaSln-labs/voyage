@@ -100,7 +100,13 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
       assert.strictEqual(b.response_format, undefined, `${id} 不应带 json_object 约束`);
     }
     for (const [id, m] of Object.entries(COARENA_FREE_MODELS)) {
-      assert.strictEqual(bodyOf(id).reasoning_effort, m.reasoningEffort, `${id} 应使用实测可用的 reasoning_effort`);
+      // 2026-12-02（p000079）：推理档为 null 的模型**不下发** reasoning_effort（省略即最优）；
+      // 有档位的模型须原样下发实测可用值。
+      if (m.reasoningEffort) {
+        assert.strictEqual(bodyOf(id).reasoning_effort, m.reasoningEffort, `${id} 应使用实测可用的 reasoning_effort`);
+      } else {
+        assert.strictEqual(bodyOf(id).reasoning_effort, undefined, `${id} 不应下发 reasoning_effort（null 表示不下发）`);
+      }
     }
     for (const m of OPENROUTER_FREE_MODELS) {
       // 2026-11-22：OpenRouter 现役免费端点强制推理，下发 reasoning_effort=none 会被 400 拒。

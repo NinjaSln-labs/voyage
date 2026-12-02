@@ -118,12 +118,14 @@ function buildProviderList() {
     }
   }
   if (process.env.VOYAGE_COARENA) {
-    // 2026-11-17 新增：免费账号仅 3 个模型可调用（其余 402），实测入口 json_object 9/9 分类正确。
-    // p50 与 openrouter 同档（luna ~1.1s、deepseek ~0.7-1.1s），但限流很紧
+    // 2026-11-17 新增：免费账号仅 4 个模型可调用（其余 402），实测入口 json_object 分类正确。
+    // p50 与 openrouter 同档（deepseek ~0.7-1.1s、ergo ~1.5s），但限流很紧
     // （$1/日、10 rpm/account、并发 2）⇒ 放 OpenRouter 之后作 failover，不抢主流量。
-    // gemini 的 reasoning_effort 仅支持 low（none→400），maxTokens 1500 预留推理空间。
+    // ★2026-12-02（p000079）：gpt-6-luna 与 gemini-3-8-flash 对本账号恒 400 model_region_restricted
+    //   （账号侧地域限制，参数/端点均绕不过）⇒ 已从免费档清单摘除，换 ergo-1-0 补位。
+    //   ergo 推理档 null/low/medium/high 实测全 200 且 reasoning_tokens=0 ⇒ 不下发 reasoning_effort。
     for (const [id, m] of Object.entries(COARENA_FREE_MODELS)) {
-      list.push(openaiCompat(id, COARENA_BASE_URL, process.env.VOYAGE_COARENA, m.model, timeoutMs, 1500, { reasoning_effort: m.reasoningEffort }, 'json_object'));
+      list.push(openaiCompat(id, COARENA_BASE_URL, process.env.VOYAGE_COARENA, m.model, timeoutMs, m.maxTokens, m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : null, 'json_object'));
     }
   }
   if (process.env.VOYAGO_SENSENOVA) {

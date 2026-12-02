@@ -413,11 +413,14 @@ function buildProviders() {
       id: 'coarena',
       ep: COARENA_BASE_URL,
       key: process.env.VOYAGE_COARENA,
-      // 免费档仅这 3 个模型可调用（其余 402，原文点名）；gemini 须 low，maxTokens 1500 预留推理。
+      // 免费档仅这 2 个模型可调用（其余 402，原文点名）；maxTokens 取单一真源（3000，
+      // ergo-1-0 有未披露推理 token，1500 会吃满返回空 content——p000078 同族）。
+      // ★2026-12-02（p000079）：gpt-6-luna 与 gemini-3-8-flash 对本账号恒 400 model_region_restricted
+      //   （账号侧地域限制）⇒ 已摘除，换 ergo-1-0 补位（推理档全档可用且 reasoning_tokens=0 ⇒ 不下发）。
       models: Object.values(COARENA_FREE_MODELS).map((m) => ({
         model: m.model,
-        maxTokens: 1500,
-        params: { reasoning_effort: m.reasoningEffort },
+        maxTokens: m.maxTokens,
+        params: m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : {},
       })),
     });
   }

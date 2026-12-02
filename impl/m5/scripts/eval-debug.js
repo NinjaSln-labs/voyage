@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { compose } = require('/opt/voyage/impl/m5/src/compose.js');
 const { createAgensAdapter } = require('/opt/voyage/impl/m5/src/model/agens-adapter.js');
-const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
+const { COARENA_BASE_URL, COARENA_PRIMARY } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
 const { OPENDESIGN_BASE_URL, OPENDESIGN_PRIMARY } = require('./opendesign-models.js');
 
@@ -35,7 +35,9 @@ function buildProviderList() {
   if (process.env.VOYAGO_MODELSCOPE) list.push(openaiCompat('modelscope', 'https://api-inference.modelscope.cn/v1', process.env.VOYAGO_MODELSCOPE, 'deepseek-ai/DeepSeek-V4.1-Flash-1017', t, 1500, { reasoning_effort: 'none' }));
   // OpenRouter 免费池换代（2026-11-22）：dots/cohere 双双下架，改用 flint；强制推理端点不下发 reasoning_effort。
   if (process.env.VOYAGO_OPENROUTER) list.push(openaiCompat('openrouter', OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, OPENROUTER_PRIMARY.model, t, OPENROUTER_PRIMARY.maxTokens, null));
-  if (process.env.VOYAGE_COARENA) list.push(openaiCompat('coarena', COARENA_BASE_URL, process.env.VOYAGE_COARENA, COARENA_FREE_MODELS['coarena-luna'].model, t, 1500, { reasoning_effort: COARENA_FREE_MODELS['coarena-luna'].reasoningEffort }));
+  // 2026-12-02：主模型换 ergo-1-0（gpt-6-luna 对本账号地域封锁 400，p000079）；
+  // maxTokens 取单一真源（3000，ergo 有未披露推理 token，1500 会吃满返空 content，p000078 同族）。
+  if (process.env.VOYAGE_COARENA) list.push(openaiCompat('coarena', COARENA_BASE_URL, process.env.VOYAGE_COARENA, COARENA_PRIMARY.model, t, COARENA_PRIMARY.maxTokens, COARENA_PRIMARY.reasoningEffort ? { reasoning_effort: COARENA_PRIMARY.reasoningEffort } : null));
   return list;
 }
 

@@ -189,3 +189,49 @@ test('池内模型零产出检测（t000051）：日聚合直接列出近 7 天�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('池内模型「中途死透」检测（t000064）：尾部连续失败零产出即列可疑，不等整窗归零', () => {
+  const { buildModelHealth } = require('../scripts/collect-metrics.js');
+
+  // 复刻 2026-12-02 生产实况：coarena/gpt-6-luna 12-01 断供（早前有产出，整窗 produced>0），
+  // 而 sensenova 三模型是限流族（仍偶有产出，尾部只有 1~2 轮失败零产出）。
+  const now = Date.parse('2026-12-02T06:00:00.000Z');
+  const rows = [];
+  const row = (at, gen, failures) => rows.push({ at, gen, failures });
+  // 11-30：luna 正常出货
+  row('2026-11-30T06:00:00.000Z', { 'coarena/gpt-6-luna': 4 }, {});
+  // 12-01 起：luna 连续 4 轮失败零产出（地域封锁 400）
+  for (const at of ['2026-12-01T04:00:00.000Z', '2026-12-01T08:00:00.000Z', '2026-12-01T12:00:00.000Z', '2026-12-02T00:00:00.000Z']) {
+    row(at, {}, { 'coarena/gpt-6-luna': 'HTTP 400: model_region_restricted' });
+  }
+  // sensenova 限流族：每轮都有产出，只是偶发失败 ⇒ 尾部不构成连续失败
+  row('2026-12-01T04:00:00.000Z', { 'sensenova/kimi-k3': 2 }, {});
+  row('2026-12-01T08:00:00.000Z', { 'sensenova/kimi-k3': 2 }, {});
+  row('2026-12-01T12:00:00.000Z', {}, { 'sensenova/kimi-k3': 'HTTP 429' });
+  row('2026-12-02T00:00:00.000Z', { 'sensenova/kimi-k3': 3 }, {});
+
+  const mh = buildModelHealth(rows, { now });
+  // 关键：luna 整窗 produced>0 ⇒ 旧口径 producedZero 看不见它
+  assert.deepStrictEqual(mh.producedZero.map(x => x.model), [], '整窗有产出 ⇒ 不进 producedZero');
+  // 新口径：尾部连续 4 轮失败零产出 ⇒ 必须被列出
+  assert.ok(mh.tailStreak.some(x => x.model === 'coarena/gpt-6-luna'), '尾部连续失败零产出须进 tailStreak');
+  const luna = mh.tailStreak.find(x => x.model === 'coarena/gpt-6-luna');
+  assert.strictEqual(luna.streak, 4, '连续轮次可读');
+  assert.match(luna.lastError, /region_restricted/, '保留最近错误原文');
+  assert.strictEqual(luna.lastProducedAt, '2026-11-30T06:00:00.000Z', '最近一次产出时间可读');
+  // 反例：限流族尾部不构成连续失败零产出 ⇒ 不得误报
+  assert.ok(!mh.tailStreak.some(x => x.model === 'sensenova/kimi-k3'), 'flaky 但仍在出货的模型不得误报');
+
+  // 阈值可配，且默认 ≥3 轮；连续 2 轮不进清单
+  const short = buildModelHealth([
+    { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'x/m': 'HTTP 400' } },
+    { at: '2026-12-01T12:00:00.000Z', gen: {}, failures: { 'x/m': 'HTTP 400' } },
+  ], { now });
+  assert.deepStrictEqual(short.tailStreak.map(x => x.model), [], '连续 2 轮低于阈值 3，不得进清单');
+  assert.strictEqual(short.tailStreakMin, 3, '默认阈值须为 3 轮');
+  const loose = buildModelHealth([
+    { at: '2026-12-02T00:00:00.000Z', gen: {}, failures: { 'x/m': 'HTTP 400' } },
+    { at: '2026-12-01T12:00:00.000Z', gen: {}, failures: { 'x/m': 'HTTP 400' } },
+  ], { now, tailStreakMin: 2 });
+  assert.deepStrictEqual(loose.tailStreak.map(x => x.model), ['x/m'], '阈值下调后须进清单');
+});
