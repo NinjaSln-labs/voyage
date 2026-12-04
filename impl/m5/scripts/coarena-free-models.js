@@ -44,12 +44,13 @@ const COARENA_MAX_TOKENS = 3000;
 const COARENA_FREE_MODELS = Object.freeze({
   // 键名即入口链 provider id（带模型后缀，避免健康度把多个模型记成一家）。
   'coarena-deepseek': Object.freeze({ model: 'deepseek-v4-1-flash-1017', reasoningEffort: 'none', maxTokens: COARENA_MAX_TOKENS }),
-  // ergo-1-0：2026-12-02 新增入免费档，接替被地域封锁的 gpt-6-luna 作评测/回放链单槽。
+  // ergo-1-0：2026-12-02 新增入免费档，接替被地域封锁的 gpt-6-luna；2026-12-04 起评测单槽改回 deepseek。
   'coarena-ergo': Object.freeze({ model: 'ergo-1-0', reasoningEffort: null, maxTokens: COARENA_MAX_TOKENS }),
 });
 
-// 评测/回放链单槽用这个（prompt_only 6/6 分类正确、p50 1.45s）；
-// 入口链两个都放（deepseek 先、ergo 后）。
-const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-ergo'];
+// 评测/回放链单槽改用 deepseek（2026-12-04 实测：sim 近 31 轮 deepseek 1 次失败、ergo 21 次
+// （9 空壳 + 11 503 + 1 截断）；deepseek p50 0.76s、ergo 1.45s 且 503 容量错频繁）。
+// 入口链两个都放（deepseek 先、ergo 后），ergo 仍作团队集轮转成员。
+const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'];
 
 module.exports = { COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_PRIMARY, COARENA_MAX_TOKENS };

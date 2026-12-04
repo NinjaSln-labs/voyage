@@ -148,6 +148,9 @@ function buildProviderList() {
     // 它排链末位：真实短板是配额限流（sim 侧失败 61 次里 429 占 41、timeout 仅 4），
     // 且前面的健康家通常先答上，它主要起兜底作用。
     list.push(openaiCompat('modelscope', 'https://api-inference.modelscope.cn/v1', process.env.VOYAGO_MODELSCOPE, 'deepseek-ai/DeepSeek-V4.1-Flash-1017', timeoutMs, 1500, { reasoning_effort: 'none' }, 'json_object'));
+    // 2026-12-04 实测：DeepSeek-1017 的 json_object 窗口会被模型级 429 全拒（6/6 429），
+    // 同 key 的 Qwen3.8 仍 6/6（p50 4.4s）⇒ 加第二槽，DeepSeek 限流时由 Qwen 兜底。
+    list.push(openaiCompat('modelscope-qwen', 'https://api-inference.modelscope.cn/v1', process.env.VOYAGO_MODELSCOPE, 'Qwen/Qwen3.8-27B', timeoutMs, 1500, { reasoning_effort: 'none' }, 'json_object'));
   }
   if (!list.length) throw new Error('run-ingress: 未配置任何模型供应商 Key');
   return list;

@@ -25,7 +25,7 @@ test('JM-I1 入口链：已实测支持且已开启 json_object 的家', () => {
     const list = buildProviderList();
     const byId = Object.fromEntries(list.map((p) => [p.id, p]));
     // 开启的（实测 json_object 200）
-    for (const id of ['cloudflare', 'cloudflare-70b', 'sensenova', 'modelscope']) {
+    for (const id of ['cloudflare', 'cloudflare-70b', 'sensenova', 'modelscope', 'modelscope-qwen']) {
       assert.ok(byId[id], `${id} 应在入口链`);
     }
     for (const m of OPENROUTER_FREE_MODELS) {
@@ -70,11 +70,13 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
     const COARENA_MODEL_OF = Object.fromEntries(
       Object.entries(COARENA_FREE_MODELS).map(([id, m]) => [id, m.model]),
     );
-    // OpenRouter 两个免费模型共用同一 host，按请求体 model 区分，不能只按 URL 找。
+    // OpenRouter / ModelScope 多模型共用同一 host，按请求体 model 区分，不能只按 URL 找。
     const MODEL_OF = {
       ...COARENA_MODEL_OF,
       ...Object.fromEntries(OPENROUTER_FREE_MODELS.map((m) => [m.id, m.model])),
       ...Object.fromEntries(OPENDESIGN_MODELS.map((m) => [m.id, m.model])),
+      modelscope: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      'modelscope-qwen': 'Qwen/Qwen3.8-27B',
     };
     const bodyOf = (id) => {
       if (MODEL_OF[id]) {
@@ -84,7 +86,7 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
       const hit = bodies.find((b) => b.url.includes(HOST[id]));
       return hit ? hit.body : null;
     };
-    const EXPECT_ENABLED = ['cloudflare', 'cloudflare-70b', 'sensenova', 'modelscope',
+    const EXPECT_ENABLED = ['cloudflare', 'cloudflare-70b', 'sensenova', 'modelscope', 'modelscope-qwen',
       ...OPENROUTER_FREE_MODELS.map((m) => m.id),
       ...Object.keys(COARENA_FREE_MODELS)];
     const EXPECT_ENABLED_OD = OPENDESIGN_MODELS.map((m) => m.id);
