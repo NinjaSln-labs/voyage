@@ -8,7 +8,7 @@
 #
 # 用法（在运维机上跑，不在生产机跑）：
 #   rotate-provider-key.sh <ENV_NAME> <JINTENG_NAME> [SSH_DEST]
-# 例：rotate-provider-key.sh NKP_OPENDESIGN NKP_OPENDESIGN ubuntu@HOST:/opt/voyage/
+# 例：rotate-provider-key.sh VOYAGE_OPENDESIGN VOYAGE_OPENDESIGN ubuntu@HOST:/opt/voyage/
 #
 # 硬约束：明文只经 stdin/临时文件传递，**绝不打印、不进仓、不进日志**。
 set -euo pipefail

@@ -21,6 +21,7 @@ const { createMtlsTerminator } = require('../src/server/mtls-terminator.js');
 const { parseStructured } = require('../src/model/model-api.js');
 const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
+const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
 const DATA = process.env.VOYAGE_DATA_DIR || '/opt/voyage/data';
 
@@ -107,6 +108,13 @@ function buildProviderList() {
     // router 先（自动换免限流的免费模型）、ernie 后。
     for (const m of OPENROUTER_FREE_MODELS) {
       list.push(openaiCompat(m.id, OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, m.model, timeoutMs, m.maxTokens, m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : null, 'json_object'));
+    }
+  }
+  if (process.env.VOYAGE_OPENDESIGN) {
+    // 2026-11-22 接入，2026-12-04 轮换 key 并改名 VOYAGE_OPENDESIGN 后恢复三槽。
+    // 三家统一不下发 reasoning_effort（minimax 下发 none 即 400 upstream_error），maxTokens 3000（p000078）。
+    for (const m of OPENDESIGN_MODELS) {
+      list.push(openaiCompat(m.id, OPENDESIGN_BASE_URL, process.env.VOYAGE_OPENDESIGN, m.model, timeoutMs, m.maxTokens, null, 'json_object'));
     }
   }
   if (process.env.VOYAGE_COARENA) {

@@ -10,9 +10,9 @@
 // **失败一律打印响应体原文**（不只记状态码）。
 //
 // 用法（凭据经 jinteng 注入，禁止把 key 写进命令行或脚本）：
-//   jinteng run -e NKP_OPENDESIGN=<name> -- node impl/m5/scripts/probe-model.js \
+//   jinteng run -e VOYAGE_OPENDESIGN=<name> -- node impl/m5/scripts/probe-model.js \
 //     --base https://amr-link.open-design.ai/v1 --model deepseek-v4.1-flash-eco \
-//     --key-env NKP_OPENDESIGN --modes prompt_only,json_object --n 6
+//     --key-env VOYAGE_OPENDESIGN --modes prompt_only,json_object --n 6
 //
 // 判读口径（照此读输出，勿自行加戏）：
 //   1. 目录在册 ≠ 可调用（p000056／p000073）：必须看本脚本的真实调用结果。

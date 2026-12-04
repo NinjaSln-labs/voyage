@@ -13,6 +13,7 @@ const path = require('node:path');
 const { readChatResponse, readContentArray } = require('./chat-response.js');
 const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
+const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
 const PROTECTIVE = /^(reject|approve|query)/; // 防护分支词根
 
@@ -168,7 +169,7 @@ async function callModel(entry, messages, want) {
   }
 }
 
-/** OpenAI 兼容供应商列表（与 simulate-traffic.js v4 同源；当前团队集 6 家，key 走 vault VOYAGO_*
+/** OpenAI 兼容供应商列表（与 simulate-traffic.js v4 同源；当前团队集 7 家，key 走 vault VOYAGO_*
  *  ——2026-11-17 移除 APInex：免费额度改为单次充值 $5 门槛，三模型全 402；
  *  2026-11-22 移除 CommandCode：订阅 2026-11-20 到期，credits 耗尽，免费模型全 400） */
 function providers() {
@@ -257,6 +258,17 @@ function providers() {
       // 强制推理端点不下发 reasoning_effort（否则 400）；maxTokens 沿用单一真源 3000
       // （1500/2000 在长提示词下会被推理吃满返空壳，p000078）。
       models: OPENROUTER_FREE_MODELS.map((m) => ({ model: m.model, maxTokens: m.maxTokens })),
+    });
+  }
+
+  if (process.env.VOYAGE_OPENDESIGN) {
+    list.push({
+      id: 'opendesign',
+      ep: OPENDESIGN_BASE_URL,
+      key: process.env.VOYAGE_OPENDESIGN,
+      // 2026-12-04 轮换 key 并改名后恢复：三模型实测 json_object 6/6、p50 2.2~6.4s。
+      // 不下发 reasoning_effort（minimax 下发 none 即 400）；maxTokens 3000（p000078）。
+      models: OPENDESIGN_MODELS.map((m) => ({ model: m.model, maxTokens: m.maxTokens })),
     });
   }
 

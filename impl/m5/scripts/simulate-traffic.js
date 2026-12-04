@@ -14,6 +14,7 @@ const http = require('node:http');
 const { readChatResponse, readContentArray } = require('./chat-response.js');
 const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
+const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
 const SEEN_FILE = process.env.SIM_SEEN_FILE || '/opt/voyage/data/sim-seen.json';
 const MAX_SEEN = 600;
@@ -350,14 +351,15 @@ async function aiFollowup(providers, contextText) {
  * 2026-11-17：APInex 摘除（免费额度改为单次充值 $5 门槛，三模型全 402），团队集降为 7 家。
  * 2026-11-22：CommandCode 摘除（订阅 2026-11-20 到期，credits 耗尽，免费模型全 400），团队集降为 6 家；
  * 2026-11-22：OpenRouter 免费池换代（dots/cohere 下架 ⇒ flint/ernie）。
- * 2026-12-04：OpenDesign 摘除（账号侧 403 tier_request_kind_not_entitled／402 insufficient_balance），
- *   团队集降为 6 家；OpenRouter flint-v1.0 下架 ⇒ 换 openrouter/free 自动路由 + ernie。
+ * 2026-12-04：OpenDesign 轮换 key 并改名 VOYAGE_OPENDESIGN 后恢复三槽（团队集 7 家）；
+ *   OpenRouter flint-v1.0 下架 ⇒ 换 openrouter/free 自动路由 + ernie。
  * ① SenseNova（deepseek-flash / kimi-k3 / 6.8-flash-lite，none；glm-5.2 已下架 2026-11-27）
  * ② Cloudflare（70b 主 + 8b 备）
  * ③ Agens（agnes-3.0-flash / 2.0-flash）
  * ④ ModelScope（3 模型）
  * ⑤ OpenRouter（openrouter/free 自动路由 + ernie；dots/north-mini-code/flint-v1.0 已下架）
  * ⑥ Coarena（免费档 2 模型；10 rpm/account，仅作补位，不抢主流量）
+ * ⑦ OpenDesign（deepseek-v4.1-flash-eco / glm-5.3-flash / minimax-m3.1-flash，maxTokens 3000）
  */
 function buildProviders() {
   const list = [];
@@ -449,6 +451,17 @@ function buildProviders() {
       // （实测口径见 openrouter-free-models.js）。免费端点强制推理 ⇒ 不下发 reasoning_effort，
       // maxTokens 取真源 3000（1500 在长提示词下会被推理吃满返空壳，p000078）。
       models: OPENROUTER_FREE_MODELS.map((m) => ({ model: m.model, maxTokens: m.maxTokens })),
+    });
+  }
+
+  if (process.env.VOYAGE_OPENDESIGN) {
+    list.push({
+      id: 'opendesign',
+      ep: OPENDESIGN_BASE_URL,
+      key: process.env.VOYAGE_OPENDESIGN,
+      // 2026-12-04 轮换 key 并改名后恢复：三模型实测 json_object 6/6、p50 2.2~6.4s。
+      // 不下发 reasoning_effort（minimax 下发 none 即 400）；maxTokens 3000（p000078）。
+      models: OPENDESIGN_MODELS.map((m) => ({ model: m.model, maxTokens: m.maxTokens })),
     });
   }
 
