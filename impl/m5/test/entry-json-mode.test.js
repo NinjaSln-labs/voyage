@@ -109,8 +109,8 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
       }
     }
     for (const m of OPENROUTER_FREE_MODELS) {
-      // 2026-11-22：OpenRouter 现役免费端点强制推理，下发 reasoning_effort=none 会被 400 拒。
-      assert.strictEqual(bodyOf(m.id).reasoning_effort, undefined, `${m.id} 不应下发 reasoning_effort（强制推理端点）`);
+      // 2026-12-04：免费端点强制推理，none 会被 400 拒；实测 low 可接受且显著降推理/延迟。
+      assert.strictEqual(bodyOf(m.id).reasoning_effort, 'low', `${m.id} 应下发 reasoning_effort=low`);
     }
     for (const m of OPENDESIGN_MODELS) {
       // 2026-12-04 轮换 key 后恢复：三家统一不下发 reasoning_effort（minimax 下发 none 即 400）。

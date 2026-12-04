@@ -50,7 +50,7 @@ function buildProviderList() {
   if (process.env.VOYAGO_MODELSCOPE) list.push(openaiCompat('modelscope', 'https://api-inference.modelscope.cn/v1', process.env.VOYAGO_MODELSCOPE, 'deepseek-ai/DeepSeek-V4.1-Flash-1017', t, 1500, { reasoning_effort: 'none' }));
   // OpenRouter 免费池换代（2026-12-04）：flint-v1.0 下架，改用 openrouter/free 自动路由（实测 6/6 分类正确）。
   // 免费端点强制推理 ⇒ 不下发 reasoning_effort（否则 400）；maxTokens 取真源 3000（1500 长提示词空壳，p000078）。
-  if (process.env.VOYAGO_OPENROUTER) list.push(openaiCompat('openrouter', OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, OPENROUTER_PRIMARY.model, t, OPENROUTER_PRIMARY.maxTokens, null));
+  if (process.env.VOYAGO_OPENROUTER) list.push(openaiCompat('openrouter', OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, OPENROUTER_PRIMARY.model, t, OPENROUTER_PRIMARY.maxTokens, OPENROUTER_PRIMARY.reasoningEffort ? { reasoning_effort: OPENROUTER_PRIMARY.reasoningEffort } : null));
   // 只放一条：126 条门禁样本若轮转到多个模型，会在十几秒内打满 10 rpm/account。
   // 2026-12-02：主模型换 ergo-1-0（gpt-6-luna 对本账号地域封锁 400，p000079）；
   // maxTokens 取单一真源（3000，ergo 有未披露推理 token，1500 会吃满返空 content，p000078 同族）。

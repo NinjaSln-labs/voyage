@@ -22,12 +22,19 @@ test('OR-1 免费模型单一真源形状正确', () => {
     ids.add(m.id);
     // 免费档含普通 :free 模型与 openrouter/free 自动路由（其 cost=0，实测路由到免费池）。
     assert.ok(m.model.endsWith(':free') || m.model === 'openrouter/free', `只登记免费档模型：${m.model}`);
-    assert.strictEqual(m.reasoningEffort, null, '现役免费端点强制推理，不下发 reasoning_effort');
     // 2026-12-04 长提示词实测：强制推理端点 maxTokens=1500 时 ct 恰 1500、content 空（p000078 同族），
     // 3000 才正常；团队集 sim 的 avoidHint 约 1200 字，故下限抬到 2500。
     assert.ok(m.maxTokens >= 2500, '长提示词下推理 token 会吃满上限返空壳（p000078），须 ≥2500');
+    // 2026-12-04 实测：none 被 400 拒；low 可接受且把 rt 从 ~1800 降到 ~300-450（长提示 4/4、3~7s）。
+    assert.strictEqual(m.reasoningEffort, 'low', '免费端点统一下发 low（none 会被 400 拒）');
   }
   assert.strictEqual(OPENROUTER_PRIMARY.model, OPENROUTER_FREE_MODELS[0].model, '单槽链用的主模型须是列表首个');
+  assert.ok(OPENROUTER_PRIMARY.team !== false, '主模型须进模拟/红队团队集');
+  // router 长提示高概率超时 ⇒ 只做入口兜底，不进团队集。
+  const router = OPENROUTER_FREE_MODELS.find((m) => m.model === 'openrouter/free');
+  assert.ok(router, 'openrouter/free 兜底槽须保留');
+  assert.strictEqual(router.team, false, 'router 不进长提示团队集');
+  assert.ok(router.timeoutMs && router.timeoutMs <= 20000, 'router 兜底槽须有较短超时');
 });
 
 test('OR-2 已下架的 OpenRouter 免费模型不得再被引用', () => {

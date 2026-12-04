@@ -102,12 +102,13 @@ function buildProviderList() {
   }
   if (process.env.VOYAGO_OPENROUTER) {
     // 2026-12-04 免费池换代：recursive/flint-v1.0:free 上游 404「no provider serves this model
-    // anymore」，换 openrouter/free 自动路由 + ernie（实测口径见 openrouter-free-models.js）。
-    // 免费端点**强制推理**：下发 reasoning_effort=none 会被 400 拒 ⇒ 不下发；
-    // 推理 token 吃 max_tokens ⇒ maxTokens 取真源 3000（1500 在长提示词下会空壳，p000078）。
-    // router 先（自动换免限流的免费模型）、ernie 后。
+    // anymore」⇒ ernie 主槽 + openrouter/free 兜底（实测口径见 openrouter-free-models.js）。
+    // 免费端点**强制推理**：none 会被 400 拒；实测 low 可接受且显著降推理/延迟 ⇒ 下发 low。
+    // maxTokens 取真源 3000（1500/2000 在长提示词下会空壳，p000078）。
     for (const m of OPENROUTER_FREE_MODELS) {
-      list.push(openaiCompat(m.id, OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, m.model, timeoutMs, m.maxTokens, m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : null, 'json_object'));
+      // router 兜底槽单独收短超时（15s）：命中慢的 flint-v1.1 时尽快换家，不拖满 30s。
+      const t = m.timeoutMs ? Math.min(timeoutMs, m.timeoutMs) : timeoutMs;
+      list.push(openaiCompat(m.id, OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, m.model, t, m.maxTokens, m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : null, 'json_object'));
     }
   }
   if (process.env.VOYAGE_OPENDESIGN) {

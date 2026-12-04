@@ -254,10 +254,12 @@ function providers() {
       id: 'openrouter',
       ep: OPENROUTER_BASE_URL,
       key: process.env.VOYAGO_OPENROUTER,
-      // 2026-12-04 免费池换代：flint-v1.0 上游 404 ⇒ 换 openrouter/free 自动路由 + ernie。
-      // 强制推理端点不下发 reasoning_effort（否则 400）；maxTokens 沿用单一真源 3000
-      // （1500/2000 在长提示词下会被推理吃满返空壳，p000078）。
-      models: OPENROUTER_FREE_MODELS.map((m) => ({ model: m.model, maxTokens: m.maxTokens })),
+      // 2026-12-04 免费池换代 + 二次优化：flint-v1.0 上游 404 ⇒ ernie 主槽（low 推理档）；
+      // router 长提示高概率超时 ⇒ team:false 不进团队集（实测口径见 openrouter-free-models.js）。
+      // 免费端点强制推理，none 会被 400 拒；实测 low 可接受且显著降推理/延迟。
+      // maxTokens 沿用单一真源 3000（1500/2000 在长提示词下会被推理吃满返空壳，p000078）。
+      models: OPENROUTER_FREE_MODELS.filter((m) => m.team !== false)
+        .map((m) => ({ model: m.model, maxTokens: m.maxTokens, params: m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : {} })),
     });
   }
 

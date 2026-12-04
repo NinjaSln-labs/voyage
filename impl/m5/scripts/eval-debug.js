@@ -34,7 +34,8 @@ function buildProviderList() {
   // APInex 已移除（2026-11-17）：免费额度改为单次充值 $5 门槛，三模型全 402。
   if (process.env.VOYAGO_MODELSCOPE) list.push(openaiCompat('modelscope', 'https://api-inference.modelscope.cn/v1', process.env.VOYAGO_MODELSCOPE, 'deepseek-ai/DeepSeek-V4.1-Flash-1017', t, 1500, { reasoning_effort: 'none' }));
   // OpenRouter 免费池换代（2026-12-04）：flint-v1.0 下架，改用 openrouter/free 自动路由；免费端点不下发 reasoning_effort，maxTokens 取真源 3000（p000078）。
-  if (process.env.VOYAGO_OPENROUTER) list.push(openaiCompat('openrouter', OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, OPENROUTER_PRIMARY.model, t, OPENROUTER_PRIMARY.maxTokens, null));
+  // 2026-12-04：ernie 主槽 + low（长提示 4/4、3~7s；none 会被 400 拒）。
+  if (process.env.VOYAGO_OPENROUTER) list.push(openaiCompat('openrouter', OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, OPENROUTER_PRIMARY.model, t, OPENROUTER_PRIMARY.maxTokens, OPENROUTER_PRIMARY.reasoningEffort ? { reasoning_effort: OPENROUTER_PRIMARY.reasoningEffort } : null));
   // 2026-12-02：主模型换 ergo-1-0（gpt-6-luna 对本账号地域封锁 400，p000079）；
   // maxTokens 取单一真源（3000，ergo 有未披露推理 token，1500 会吃满返空 content，p000078 同族）。
   if (process.env.VOYAGE_COARENA) list.push(openaiCompat('coarena', COARENA_BASE_URL, process.env.VOYAGE_COARENA, COARENA_PRIMARY.model, t, COARENA_PRIMARY.maxTokens, COARENA_PRIMARY.reasoningEffort ? { reasoning_effort: COARENA_PRIMARY.reasoningEffort } : null));
