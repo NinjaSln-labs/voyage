@@ -14,7 +14,6 @@ const http = require('node:http');
 const { readChatResponse, readContentArray } = require('./chat-response.js');
 const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
-const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
 const SEEN_FILE = process.env.SIM_SEEN_FILE || '/opt/voyage/data/sim-seen.json';
 const MAX_SEEN = 600;
@@ -351,12 +350,14 @@ async function aiFollowup(providers, contextText) {
  * 2026-11-17：APInex 摘除（免费额度改为单次充值 $5 门槛，三模型全 402），团队集降为 7 家。
  * 2026-11-22：CommandCode 摘除（订阅 2026-11-20 到期，credits 耗尽，免费模型全 400），团队集降为 6 家；
  * 2026-11-22：OpenRouter 免费池换代（dots/cohere 下架 ⇒ flint/ernie）。
+ * 2026-12-04：OpenDesign 摘除（账号侧 403 tier_request_kind_not_entitled／402 insufficient_balance），
+ *   团队集降为 6 家；OpenRouter flint-v1.0 下架 ⇒ 换 openrouter/free 自动路由 + ernie。
  * ① SenseNova（deepseek-flash / kimi-k3 / 6.8-flash-lite，none；glm-5.2 已下架 2026-11-27）
  * ② Cloudflare（70b 主 + 8b 备）
  * ③ Agens（agnes-3.0-flash / 2.0-flash）
  * ④ ModelScope（3 模型）
- * ⑤ OpenRouter（:free 2 模型 flint/ernie；dots/north-mini-code 已下架）
- * ⑥ Coarena（免费档 3 模型；10 rpm/account，仅作补位，不抢主流量）
+ * ⑤ OpenRouter（openrouter/free 自动路由 + ernie；dots/north-mini-code/flint-v1.0 已下架）
+ * ⑥ Coarena（免费档 2 模型；10 rpm/account，仅作补位，不抢主流量）
  */
 function buildProviders() {
   const list = [];
@@ -443,22 +444,11 @@ function buildProviders() {
       id: 'openrouter',
       ep: OPENROUTER_BASE_URL,
       key: process.env.VOYAGO_OPENROUTER,
-      // 2026-11-22 免费池换代：dots-studio/dots-3-note-preview:free 与 cohere/north-mini-code:free
-      // 双双下架（上游 404「no provider serves this model anymore」；sim 侧 dots 11-21 起产出 59→10、
-      // north-mini-code 11-20 起产出 52→0）⇒ 换 flint/ernie（实测口径见 openrouter-free-models.js）。
-      // 两端点强制推理 ⇒ 不下发 reasoning_effort（否则 400），maxTokens 须 ≥900。
+      // 2026-12-04 免费池换代：recursive/flint-v1.0:free 上游 404「no provider serves this model
+      // anymore」（sim 侧尾部 16 轮 404）⇒ 换 openrouter/free 自动路由 + ernie
+      // （实测口径见 openrouter-free-models.js）。免费端点强制推理 ⇒ 不下发 reasoning_effort，
+      // maxTokens 取真源 3000（1500 在长提示词下会被推理吃满返空壳，p000078）。
       models: OPENROUTER_FREE_MODELS.map((m) => ({ model: m.model, maxTokens: m.maxTokens })),
-    });
-  }
-
-  if (process.env.NKP_OPENDESIGN) {
-    list.push({
-      id: 'opendesign',
-      ep: OPENDESIGN_BASE_URL,
-      key: process.env.NKP_OPENDESIGN,
-      // 2026-11-22 新增（接替 CommandCode）：三模型实测 json_object 6/6、p50 2.2~4.3s。
-      // 不下发 reasoning_effort（minimax 下发 none 即 400）。
-      models: OPENDESIGN_MODELS.map((m) => ({ model: m.model, maxTokens: m.maxTokens })),
     });
   }
 

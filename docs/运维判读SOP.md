@@ -17,11 +17,11 @@
 探针用法（凭据必须经 jinteng 注入，脚本不打印明文）：
 
 ```bash
-jinteng run -e NKP_OPENDESIGN=NKP_OPENDESIGN -- \
+jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
   node impl/m5/scripts/probe-model.js \
-    --base https://amr-link.open-design.ai/v1 \
-    --model deepseek-v4.1-flash-eco \
-    --key-env NKP_OPENDESIGN \
+    --base https://token.sensenova.cn/v1 \
+    --model sensenova-6.8-flash-lite \
+    --key-env VOYAGO_SENSENOVA \
     --modes prompt_only,json_object,json_schema --n 6
 ```
 
@@ -47,12 +47,15 @@ jinteng run -e NKP_OPENDESIGN=NKP_OPENDESIGN -- \
 | 400 | 参数（推理档／max_tokens／json 模式） | 模型 id 是否写对全串 |
 | 400 且原文含 region/country/geo | **账号地域封锁**（p000079）——换模型/参数/端点/mode 全绕不过，技术侧无从解决 | 账号注册地区或联系供应商；补位另换模型 |
 | 401/403 | **账号与权益**（是否需登录/激活，p000055） | key 是否轮换过（走 jinteng 取，p000065） |
+| 403 且 `code=tier_request_kind_not_entitled` | **账号套餐/权益**：先看 `/models` 目录是否缩水、同一家是否同时回 402 余额不足（2026-12-04 OpenDesign 三模型即此形态，p000082） | 充值/套餐恢复后按三模式原样实调；技术侧无解 |
 | 402 | 账号余额/权益门槛（不是代码缺陷） | 402 原文点名的免费档名单（可能已增删，须按原文重核） |
 | 429 | 限流窗口（**不是模型慢**，p000067） | 配额策略 |
 | 200 但内容坏 | 内容层解析（`parseStructured` fail-closed 走审核） | 是否该换家（failover 已按内容换家，p000063） |
 | 200 但 `choices` 为空 | 一次性则**不判死**（p000077） | 连续多轮零产出再按 p000056 复核 |
 
 > **「像 400 参数错」不等于参数错**：地域封锁（p000079）与参数错共享 400 状态码，但换任何参数/端点/模式都绕不过——此时继续按参数口径排查是纯浪费。识别信号：错误原文含 `region`/`country`/`geo`/`not available to accounts created in`，或响应带 `code=model_region_restricted`。
+
+**免费池漂移是常态**（p000051）：`:free` 目录会随时增删，模型下架常回 **404「no provider serves this model anymore」**；换模型前按免费档原样实调，别把「目录仍在」当可用（p000056）。同一个 id 还可能只换小版本（如 flint-v1.0→v1.1），新版本仍须实测延迟与 json 模式再入槽。
 
 **推理档是供应商×模型级硬约束**（p000075）：「某家支持 `reasoning_effort=none`」不能推广到「该家所有模型都支持」。每换一个模型都单独实测档位；推理 token 吃 `max_tokens` ⇒ 推理型 `max_tokens ≥ 900`（用 1500）。
 

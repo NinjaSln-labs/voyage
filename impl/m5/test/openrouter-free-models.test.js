@@ -20,15 +20,19 @@ test('OR-1 免费模型单一真源形状正确', () => {
   for (const m of OPENROUTER_FREE_MODELS) {
     assert.ok(m.id && !ids.has(m.id), `provider id 须唯一：${m.id}`);
     ids.add(m.id);
-    assert.match(m.model, /:free$/, '只登记免费档模型');
+    // 免费档含普通 :free 模型与 openrouter/free 自动路由（其 cost=0，实测路由到免费池）。
+    assert.ok(m.model.endsWith(':free') || m.model === 'openrouter/free', `只登记免费档模型：${m.model}`);
     assert.strictEqual(m.reasoningEffort, null, '现役免费端点强制推理，不下发 reasoning_effort');
-    assert.ok(m.maxTokens >= 900, '推理 token 会吃 max_tokens，须 ≥900');
+    // 2026-12-04 长提示词实测：强制推理端点 maxTokens=1500 时 ct 恰 1500、content 空（p000078 同族），
+    // 3000 才正常；团队集 sim 的 avoidHint 约 1200 字，故下限抬到 2500。
+    assert.ok(m.maxTokens >= 2500, '长提示词下推理 token 会吃满上限返空壳（p000078），须 ≥2500');
   }
   assert.strictEqual(OPENROUTER_PRIMARY.model, OPENROUTER_FREE_MODELS[0].model, '单槽链用的主模型须是列表首个');
 });
 
 test('OR-2 已下架的 OpenRouter 免费模型不得再被引用', () => {
-  const dead = ['dots-studio/dots-3-note-preview', 'cohere/north-mini-code', 'apodex-1.1-mini'];
+  const dead = ['dots-studio/dots-3-note-preview', 'cohere/north-mini-code', 'apodex-1.1-mini',
+    'recursive/flint-v1.0'];
   // 注释里可以记录「哪个模型何时下架」（那是要留证据的地方），但**可执行代码**里不能再出现。
   const codeOf = (f) => sources[f]
     .split('\n')

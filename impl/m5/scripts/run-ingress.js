@@ -21,7 +21,6 @@ const { createMtlsTerminator } = require('../src/server/mtls-terminator.js');
 const { parseStructured } = require('../src/model/model-api.js');
 const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
-const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
 const DATA = process.env.VOYAGE_DATA_DIR || '/opt/voyage/data';
 
@@ -101,20 +100,13 @@ function buildProviderList() {
     list.push(openaiCompat('cloudflare-70b', cfBase, process.env.VOYAGO_CLOUDFLARE, '@cf/meta/llama-3.3-70b-instruct-fp8-fast', timeoutMs, undefined, undefined, 'json_object'));
   }
   if (process.env.VOYAGO_OPENROUTER) {
-    // 2026-11-22 免费池换代：dots-studio/dots-3-note-preview:free 上游 404「no provider serves
-    // this model anymore」，cohere/north-mini-code:free 同批下架 ⇒ 换 flint/ernie（实测口径见
-    // openrouter-free-models.js）。两家都**强制推理**：下发 reasoning_effort=none 会被 400 拒
-    // ⇒ 不下发；推理 token 吃 max_tokens ⇒ maxTokens 1500。flint 先（json 6/6 最稳）、ernie 后（更快但易 429）。
+    // 2026-12-04 免费池换代：recursive/flint-v1.0:free 上游 404「no provider serves this model
+    // anymore」，换 openrouter/free 自动路由 + ernie（实测口径见 openrouter-free-models.js）。
+    // 免费端点**强制推理**：下发 reasoning_effort=none 会被 400 拒 ⇒ 不下发；
+    // 推理 token 吃 max_tokens ⇒ maxTokens 取真源 3000（1500 在长提示词下会空壳，p000078）。
+    // router 先（自动换免限流的免费模型）、ernie 后。
     for (const m of OPENROUTER_FREE_MODELS) {
       list.push(openaiCompat(m.id, OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, m.model, timeoutMs, m.maxTokens, m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : null, 'json_object'));
-    }
-  }
-  if (process.env.NKP_OPENDESIGN) {
-    // 2026-11-22 新增（接替 CommandCode）：opendesign 三模型实测 json_object 6/6 分类正确、p50 2.2~4.3s。
-    // 排在 cloudflare 之后、免费池之前：它是订阅制付费档，做主兜底优先于免费池（免费池常 429）。
-    // 不下发 reasoning_effort：minimax-m3.1-flash 下发 none 即 400 upstream_error（见 opendesign-models.js）。
-    for (const m of OPENDESIGN_MODELS) {
-      list.push(openaiCompat(m.id, OPENDESIGN_BASE_URL, process.env.NKP_OPENDESIGN, m.model, timeoutMs, m.maxTokens, null, 'json_object'));
     }
   }
   if (process.env.VOYAGE_COARENA) {

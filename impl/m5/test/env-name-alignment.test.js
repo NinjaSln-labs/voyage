@@ -22,16 +22,21 @@ test('CommandCode 已摘除：活动脚本不得再引用其端点或环境变�
   assert.deepStrictEqual(consumers, [], 'CommandCode 已摘除，活动脚本不得再引用其端点或环境变量');
 });
 
-test('OpenDesign 调用点只读 jinteng 规范名 NKP_OPENDESIGN', () => {
+test('OpenDesign 已停用：活动脚本不得再引用其端点或环境变量', () => {
+  // 2026-12-04：OpenDesign 对本账号先回 403 tier_request_kind_not_entitled（原三模型），
+  // 目录只剩 deepseek-v4.1-flash 后实调回 402 insufficient_balance ⇒ 账号侧权益/余额停供，
+  // 全部活动调用点摘除（同 APInex 处置）；凭据 NKP_OPENDESIGN 保留。
+  // 恢复条件：充值/套餐恢复后按 SOP 三模式原样实调通过，再回接并同步本断言。
   const dir = path.join(__dirname, '../scripts');
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
   const sources = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
-  const consumers = files.filter((f) => f !== 'opendesign-models.js'
-    && (sources[f].includes('OPENDESIGN_BASE_URL') || sources[f].includes('OPENDESIGN_MODELS')
-      || sources[f].includes('OPENDESIGN_PRIMARY')));
-  assert.ok(consumers.length >= 6, '入口/团队集/红队/评测/回放链均应接入 opendesign');
-  const nonCanonical = consumers.filter((f) => !sources[f].includes('process.env.NKP_OPENDESIGN'));
-  assert.deepStrictEqual(nonCanonical, [], 'opendesign 调用点须读规范名 NKP_OPENDESIGN');
+  const codeOf = (f) => sources[f]
+    .split('\n')
+    .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+    .join('\n');
+  const offenders = files.filter((f) => codeOf(f).includes('amr-link.open-design.ai')
+    || codeOf(f).includes('process.env.NKP_OPENDESIGN'));
+  assert.deepStrictEqual(offenders, [], 'OpenDesign 账号侧停供，活动脚本不得再引用端点或环境变量');
 });
 
 test('Coarena 调用点只读规范名 VOYAGE_COARENA，且不出现旧名 VOYAGO_COARENA', () => {
