@@ -48,7 +48,8 @@ function buildProviderList() {
   // opencode 已移除（2026-10-13）：zen 免费档门控收紧，space-bunny-free 也 403 FreeTierError；恢复条件见 run-ingress.js
   // APInex 已移除（2026-11-17）：免费额度改为单次充值 $5 门槛，三模型全 402。
   if (process.env.VOYAGO_MODELSCOPE) list.push(openaiCompat('modelscope', 'https://api-inference.modelscope.cn/v1', process.env.VOYAGO_MODELSCOPE, 'deepseek-ai/DeepSeek-V4.1-Flash-1017', t, 1500, { reasoning_effort: 'none' }));
-  // OpenRouter 免费池换代（2026-12-04）：flint-v1.0 下架，改用 openrouter/free 自动路由（实测 6/6 分类正确）。
+  // OpenRouter 免费池换代（2026-12-08）：ernie-5.5-flash:free 下架，单槽改用 openrouter/free 自动路由
+  // （短提示 6/6 分类正确；长提示 60s 超时 ⇒ 只做兜底，不承担主路径）。
   // 免费端点强制推理 ⇒ 不下发 reasoning_effort（否则 400）；maxTokens 取真源 3000（1500 长提示词空壳，p000078）。
   if (process.env.VOYAGO_OPENROUTER) list.push(openaiCompat('openrouter', OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, OPENROUTER_PRIMARY.model, t, OPENROUTER_PRIMARY.maxTokens, OPENROUTER_PRIMARY.reasoningEffort ? { reasoning_effort: OPENROUTER_PRIMARY.reasoningEffort } : null));
   // 只放一条：126 条门禁样本若轮转到多个模型，会在十几秒内打满 10 rpm/account。

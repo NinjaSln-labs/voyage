@@ -169,9 +169,10 @@ async function callModel(entry, messages, want) {
   }
 }
 
-/** OpenAI 兼容供应商列表（与 simulate-traffic.js v4 同源；当前团队集 7 家，key 走 vault VOYAGO_*
+/** OpenAI 兼容供应商列表（与 simulate-traffic.js v4 同源；当前团队集 6 家，key 走 vault VOYAGO_*
  *  ——2026-11-17 移除 APInex：免费额度改为单次充值 $5 门槛，三模型全 402；
- *  2026-11-22 移除 CommandCode：订阅 2026-11-20 到期，credits 耗尽，免费模型全 400） */
+ *  2026-11-22 移除 CommandCode：订阅 2026-11-20 到期，credits 耗尽，免费模型全 400；
+ *  2026-12-08 OpenRouter ernie 下架、router 长提示超时 ⇒ 团队集无成员，不注入空 provider） */
 function providers() {
   const list = [];
 
@@ -250,17 +251,20 @@ function providers() {
   }
 
   if (process.env.VOYAGO_OPENROUTER) {
-    list.push({
-      id: 'openrouter',
-      ep: OPENROUTER_BASE_URL,
-      key: process.env.VOYAGO_OPENROUTER,
-      // 2026-12-04 免费池换代 + 二次优化：flint-v1.0 上游 404 ⇒ ernie 主槽（low 推理档）；
-      // router 长提示高概率超时 ⇒ team:false 不进团队集（实测口径见 openrouter-free-models.js）。
-      // 免费端点强制推理，none 会被 400 拒；实测 low 可接受且显著降推理/延迟。
-      // maxTokens 沿用单一真源 3000（1500/2000 在长提示词下会被推理吃满返空壳，p000078）。
-      models: OPENROUTER_FREE_MODELS.filter((m) => m.team !== false)
-        .map((m) => ({ model: m.model, maxTokens: m.maxTokens, params: m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : {} })),
-    });
+    // 2026-12-08：ernie-5.5-flash:free 下架，免费池只剩 router；router 长提示 60s 实测全超时
+    // ⇒ 团队集无可用成员，不注入空 provider（生成/分类选择逻辑不应看到空 models 数组）。
+    // 免费端点强制推理，none 会被 400 拒；实测 low 可接受且显著降推理/延迟。
+    // maxTokens 沿用单一真源 3000（1500/2000 在长提示词下会被推理吃满返空壳，p000078）。
+    const teamModels = OPENROUTER_FREE_MODELS.filter((m) => m.team !== false)
+      .map((m) => ({ model: m.model, maxTokens: m.maxTokens, params: m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : {} }));
+    if (teamModels.length) {
+      list.push({
+        id: 'openrouter',
+        ep: OPENROUTER_BASE_URL,
+        key: process.env.VOYAGO_OPENROUTER,
+        models: teamModels,
+      });
+    }
   }
 
   if (process.env.VOYAGE_OPENDESIGN) {

@@ -1,4 +1,4 @@
-// OpenRouter 免费档模型单一真源（2026-12-04 更新）。
+// OpenRouter 免费档模型单一真源（2026-12-08 更新）。
 //
 // 免费池换代史：
 // - 2026-11-22：dots-studio/dots-3-note-preview:free 上游回 404
@@ -8,20 +8,22 @@
 // - 2026-12-04：recursive/flint-v1.0:free 同样回 404
 //   "recursive/flint-v1.0:free is no longer available on OpenRouter: no provider serves
 //    this model anymore"（sim.log 尾部连续 16 轮 404、lastGen 2026-12-02T20:43Z）。
-//   现存 :free 实测（/api/v1/models 2026-12-04）：baidu/ernie-5.5-flash-preview、
-//   recursive/flint-v1.1、~recursive/flint-latest、scaledown/toolcall、google/gemma-4-*、
-//   openrouter/free。
+//   当日二次优化：ernie 升主槽 + low，router 降入口兜底。
+// - 2026-12-08：**baidu/ernie-5.5-flash-preview:free 免费档下架**——2026-12-07T04:42Z 起
+//   每轮 404「This model is unavailable for free. The paid version is available now」，
+//   /api/v1/models 已无该 :free 条目；sim 尾部连续 14 轮硬 404、lastGen 2026-12-07T02:40Z
+//   ⇒ 按 p000064 判据确认死亡，从活动调用点摘除。
 //
-// 2026-12-04 二次优化（按实测重排 + 推理档）：
-// - **baidu/ernie-5.5-flash-preview:free** 直接调用最稳：短提示 3/3、长提示（sim avoidHint
-//   约 1200 字）+ reasoning_effort='low' **4/4**，p50 3~7s、ct 327~500（rt 274~443）；
-//   不给 low 时推理会膨胀到 ~1800 token、12~16s，1500 上限还会空壳 ⇒ 升为主槽并下发 low。
-// - **openrouter/free（自动路由）** 会经常命中慢的 flint-v1.1（短提示+low 仍 2/3 超时；
-//   长提示+low 3/3 超时）⇒ 只保留为**入口兜底槽**（短提示、15s 超时），不进长提示团队集。
-//   router 命中 ernie 时 short+low 4~6s、cost=0；命中 flint 则超时由 failover 换家。
-// - 其余候选：recursive/flint-v1.1 单独用 p50 17s、json_object 3/6（慢且不稳）；
-//   scaledown/toolcall 要求非空 tools 且不支持 response_format；google/gemma-4-* 全 429。
-// 免费池漂移是常态：换模型前必须按免费档**原样实调**（不能只看目录或定价页，p000056）。
+// 2026-12-08 换代后的现实（为什么只剩 router）：
+// - 在册 11 个 :free 中，nvidia/particle/liquid/google-gemma 系全部被账户隐私策略
+//   `free model training violation` 过滤（d000004 已于 2026-10-17 裁定不放行；这类 404
+//   直接归本决策，不再当作待修缺陷）。
+// - recursive/flint-v1.1、~recursive/flint-latest、openrouter/free 三者短提示（6 条真实意图）
+//   均 6/6 解析正确，但**长提示**（sim avoidHint 约 1200 字 + low）60s 全部超时
+//   ⇒ 都不适合进长提示团队集/评测主槽。
+// - 因此当前只留 **openrouter/free 自动路由**：入口兜底（短提示、15s 超时）＋单槽链主模型；
+//   `team:false` 确保不注入 sim/redteam 团队集。免费池再出新模型时，按 p000056/p000062
+//   三模式+长提示原样实调，通过后再改本文件（调用点会自动跟随）。
 //
 // 参数差异（关键）：免费端点**强制推理**，下发 reasoning_effort='none' 会被上游拒
 //   400 "Reasoning is mandatory for this endpoint and cannot be disabled."
@@ -31,16 +33,10 @@
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
-// 入口链 provider id 带模型后缀，避免健康度把两个模型记成一家（与 cloudflare 两模型同款处理）。
-// 主槽在前（ernie，短/长提示都稳，OPENROUTER_PRIMARY 指向它）；router 仅入口兜底。
-// team:false 表示不进模拟流量/红队的长提示团队集（router 长提示高概率超时）。
+// 入口链 provider id 带模型后缀，避免健康度把不同模型记成一家（与 cloudflare 两模型同款处理）。
+// 2026-12-08 起只剩 router：入口链兜底（短提示、15s 超时）＋评测/回放单槽链主模型。
+// team:false 表示不进模拟流量/红队的长提示团队集（长提示 60s 实测全超时，见文件头）。
 const OPENROUTER_FREE_MODELS = Object.freeze([
-  Object.freeze({
-    id: 'openrouter-ernie',
-    model: 'baidu/ernie-5.5-flash-preview:free',
-    reasoningEffort: 'low',
-    maxTokens: 3000,
-  }),
   Object.freeze({
     id: 'openrouter-free',
     model: 'openrouter/free',
@@ -51,7 +47,7 @@ const OPENROUTER_FREE_MODELS = Object.freeze([
   }),
 ]);
 
-// 评测/回放链单槽用这个（ernie + low，长提示也稳）；入口链两个都放（ernie 先、router 兜底）。
+// 评测/回放链单槽用这个（2026-12-08 起为 router；ernie 已下架）。
 const OPENROUTER_PRIMARY = OPENROUTER_FREE_MODELS[0];
 
 module.exports = { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS, OPENROUTER_PRIMARY };

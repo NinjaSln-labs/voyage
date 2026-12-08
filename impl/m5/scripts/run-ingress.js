@@ -101,8 +101,8 @@ function buildProviderList() {
     list.push(openaiCompat('cloudflare-70b', cfBase, process.env.VOYAGO_CLOUDFLARE, '@cf/meta/llama-3.3-70b-instruct-fp8-fast', timeoutMs, undefined, undefined, 'json_object'));
   }
   if (process.env.VOYAGO_OPENROUTER) {
-    // 2026-12-04 免费池换代：recursive/flint-v1.0:free 上游 404「no provider serves this model
-    // anymore」⇒ ernie 主槽 + openrouter/free 兜底（实测口径见 openrouter-free-models.js）。
+    // 2026-12-08：ernie-5.5-flash:free 免费档下架（尾部 14 轮硬 404），免费池只剩 router
+    // ⇒ 仅保留 openrouter/free 作兜底槽（实测口径见 openrouter-free-models.js）。
     // 免费端点**强制推理**：none 会被 400 拒；实测 low 可接受且显著降推理/延迟 ⇒ 下发 low。
     // maxTokens 取真源 3000（1500/2000 在长提示词下会空壳，p000078）。
     for (const m of OPENROUTER_FREE_MODELS) {
