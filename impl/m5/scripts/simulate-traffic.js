@@ -12,7 +12,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const { readChatResponse, readContentArray } = require('./chat-response.js');
-const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
+const { COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_ENABLED } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
 const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
@@ -413,7 +413,7 @@ function buildProviders() {
 
   // opencode 已移除（2026-10-13）：zen 免费档门控收紧，space-bunny-free 也 403 FreeTierError；恢复条件见 run-ingress.js
 
-  if (process.env.VOYAGE_COARENA) {
+  if (COARENA_ENABLED && process.env.VOYAGE_COARENA) {
     list.push({
       id: 'coarena',
       ep: COARENA_BASE_URL,

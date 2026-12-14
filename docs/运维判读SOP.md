@@ -50,6 +50,7 @@ jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
 | 403 且 `code=tier_request_kind_not_entitled` | **先核对凭据**：服务端 env 是否当前 jinteng 值（轮换/改名会让旧 key 报 403/402，2026-12-04 OpenDesign 即此假象，p000083）；再查账号套餐/权益（目录缩水、402 余额不足） | 轮换/改名后三模式原样实调；确认账号侧才充值/换家 |
 | 402 | 账号余额/权益门槛（不是代码缺陷） | 402 原文点名的免费档名单（可能已增删，须按原文重核） |
 | 429 | 限流窗口（**不是模型慢**，p000067） | 配额策略 |
+| 503 且 `code=maintenance_mode`（或响应头 `x-coarena-maintenance: active`） | **供应商全局维护**（p000084）——摘除活动调用点、保留真源与凭据；failover 链照常 | 官方状态页/公告（无则按日志边界判；`retry-after` 是重试提示、不是 ETA） |
 | 200 但内容坏 | 内容层解析（`parseStructured` fail-closed 走审核） | 是否该换家（failover 已按内容换家，p000063） |
 | 200 但 `choices` 为空 | 一次性则**不判死**（p000077） | 连续多轮零产出再按 p000056 复核 |
 

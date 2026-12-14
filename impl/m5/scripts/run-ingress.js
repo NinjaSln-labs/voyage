@@ -19,7 +19,7 @@ const { createWebAuthnVerifier } = require('../src/auth/webauthn-verifier.js');
 const { createHttpIngress } = require('../src/server/http-ingress.js');
 const { createMtlsTerminator } = require('../src/server/mtls-terminator.js');
 const { parseStructured } = require('../src/model/model-api.js');
-const { COARENA_BASE_URL, COARENA_FREE_MODELS } = require('./coarena-free-models.js');
+const { COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_ENABLED } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
 const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
@@ -118,7 +118,7 @@ function buildProviderList() {
       list.push(openaiCompat(m.id, OPENDESIGN_BASE_URL, process.env.VOYAGE_OPENDESIGN, m.model, timeoutMs, m.maxTokens, null, 'json_object'));
     }
   }
-  if (process.env.VOYAGE_COARENA) {
+  if (COARENA_ENABLED && process.env.VOYAGE_COARENA) {
     // 2026-11-17 新增：免费账号仅 4 个模型可调用（其余 402），实测入口 json_object 分类正确。
     // p50 与 openrouter 同档（deepseek ~0.7-1.1s、ergo ~1.5s），但限流很紧
     // （$1/日、10 rpm/account、并发 2）⇒ 放 OpenRouter 之后作 failover，不抢主流量。

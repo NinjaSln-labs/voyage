@@ -11,6 +11,7 @@ const {
   COARENA_FREE_MODELS,
   COARENA_PRIMARY,
   COARENA_MAX_TOKENS,
+  COARENA_ENABLED,
 } = require('../scripts/coarena-free-models.js');
 
 test('CO1 Coarena 免费模型恰好两个且 ID 与实测一致', () => {
@@ -72,4 +73,17 @@ test('CO6 调用点不得把 Coarena 的 maxTokens 压回硬编码小值（单�
       || /(?:COARENA_PRIMARY\.model|COARENA_FREE_MODELS)\b[^\n]*?,\s*(?:t|timeoutMs)\s*,\s*(?:1500|2000)\b/.test(l)
       || /\bmaxTokens:\s*(?:1500|2000)\b/.test(l)));
   assert.deepStrictEqual(offenders, [], 'Coarena 调用点须沿用单一真源的 maxTokens（≥2500）');
+});
+
+test('CO7 维护态开关（p000084）：全部调用点须经 COARENA_ENABLED 统一绕开', () => {
+  assert.strictEqual(typeof COARENA_ENABLED, 'boolean');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const SCRIPT_DIR = path.join(__dirname, '../scripts');
+  const files = fs.readdirSync(SCRIPT_DIR).filter((f) => f.endsWith('.js'));
+  const sources = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(SCRIPT_DIR, f), 'utf8')]));
+  const consumers = files.filter((f) => f !== 'coarena-free-models.js' && sources[f].includes('COARENA_'));
+  assert.ok(consumers.length >= 6, `入口/团队集/红队/评测/回放链均应接开关，当前 ${consumers.length}`);
+  const ungated = consumers.filter((f) => !/COARENA_ENABLED\s*&&\s*process\.env\.VOYAGE_COARENA/.test(sources[f]));
+  assert.deepStrictEqual(ungated, [], '调用点须用 COARENA_ENABLED && VOYAGE_COARENA 双条件，不得只判 key');
 });

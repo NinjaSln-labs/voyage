@@ -5,7 +5,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { buildProviderList } = require('../scripts/run-ingress.js');
-const { COARENA_FREE_MODELS } = require('../scripts/coarena-free-models.js');
+const { COARENA_FREE_MODELS, COARENA_ENABLED } = require('../scripts/coarena-free-models.js');
 const { OPENROUTER_FREE_MODELS } = require('../scripts/openrouter-free-models.js');
 const { OPENDESIGN_MODELS } = require('../scripts/opendesign-models.js');
 
@@ -31,8 +31,15 @@ test('JM-I1 入口链：已实测支持且已开启 json_object 的家', () => {
     for (const m of OPENROUTER_FREE_MODELS) {
       assert.ok(byId[m.id], `${m.id} 应在入口链（OpenRouter 免费池）`);
     }
-    for (const id of Object.keys(COARENA_FREE_MODELS)) {
-      assert.ok(byId[id], `${id} 应在入口链（仅免费档 2 模型）`);
+    // 2026-12-14 维护态（p000084）：开关关闭时入口链不得含 Coarena（否则每次白打 503）。
+    if (COARENA_ENABLED) {
+      for (const id of Object.keys(COARENA_FREE_MODELS)) {
+        assert.ok(byId[id], `${id} 应在入口链（仅免费档 2 模型）`);
+      }
+    } else {
+      for (const id of Object.keys(COARENA_FREE_MODELS)) {
+        assert.ok(!byId[id], `${id} 维护态（p000084）不应在入口链`);
+      }
     }
     for (const m of OPENDESIGN_MODELS) {
       assert.ok(byId[m.id], `${m.id} 应在入口链（2026-12-04 轮换 key 后恢复三模型）`);
@@ -88,7 +95,7 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
     };
     const EXPECT_ENABLED = ['cloudflare', 'cloudflare-70b', 'sensenova', 'modelscope', 'modelscope-qwen',
       ...OPENROUTER_FREE_MODELS.map((m) => m.id),
-      ...Object.keys(COARENA_FREE_MODELS)];
+      ...(COARENA_ENABLED ? Object.keys(COARENA_FREE_MODELS) : [])];
     const EXPECT_ENABLED_OD = OPENDESIGN_MODELS.map((m) => m.id);
     const EXPECT_DISABLED = ['agens'];
     for (const id of EXPECT_ENABLED.concat(EXPECT_ENABLED_OD)) {
@@ -101,14 +108,18 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
       assert.ok(b, `${id} 应发出过请求`);
       assert.strictEqual(b.response_format, undefined, `${id} 不应带 json_object 约束`);
     }
-    for (const [id, m] of Object.entries(COARENA_FREE_MODELS)) {
-      // 2026-12-02（p000079）：推理档为 null 的模型**不下发** reasoning_effort（省略即最优）；
-      // 有档位的模型须原样下发实测可用值。
-      if (m.reasoningEffort) {
-        assert.strictEqual(bodyOf(id).reasoning_effort, m.reasoningEffort, `${id} 应使用实测可用的 reasoning_effort`);
-      } else {
-        assert.strictEqual(bodyOf(id).reasoning_effort, undefined, `${id} 不应下发 reasoning_effort（null 表示不下发）`);
+    if (COARENA_ENABLED) {
+      for (const [id, m] of Object.entries(COARENA_FREE_MODELS)) {
+        // 2026-12-02（p000079）：推理档为 null 的模型**不下发** reasoning_effort（省略即最优）；
+        // 有档位的模型须原样下发实测可用值。
+        if (m.reasoningEffort) {
+          assert.strictEqual(bodyOf(id).reasoning_effort, m.reasoningEffort, `${id} 应使用实测可用的 reasoning_effort`);
+        } else {
+          assert.strictEqual(bodyOf(id).reasoning_effort, undefined, `${id} 不应下发 reasoning_effort（null 表示不下发）`);
+        }
       }
+    } else {
+      assert.ok(!bodies.some((b) => b.url.includes('coarena.ai')), '维护态（p000084）入口不应再向 coarena 发请求');
     }
     for (const m of OPENROUTER_FREE_MODELS) {
       // 2026-12-04：免费端点强制推理，none 会被 400 拒；实测 low 可接受且显著降推理/延迟。

@@ -53,4 +53,14 @@ const COARENA_FREE_MODELS = Object.freeze({
 // 入口链两个都放（deepseek 先、ergo 后），ergo 仍作团队集轮转成员。
 const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'];
 
-module.exports = { COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_PRIMARY, COARENA_MAX_TOKENS };
+// ★2026-12-14 维护态摘除（p000084）：CoArena 自 12-11T18:36Z–20:36Z 起全 API 503
+//   `maintenance_mode`（响应头 x-coarena-maintenance: active，官网/文档端点同样 503），
+//   无公共状态页与官方 ETA。六处活动调用点（入口/团队集/红队/评测×2/回放）统一经本开关
+//   关闭；**真源与凭据 VOYAGE_COARENA 保留、不删**。
+//   恢复条件＝维护结束（503 消失）且按 p000056 原样实调三模式通过 ⇒ 改回 true，
+//   部署本文件并重启 ingress（其余脚本运行时读取，无需改代码）。
+const COARENA_ENABLED = false;
+
+module.exports = {
+  COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_PRIMARY, COARENA_MAX_TOKENS, COARENA_ENABLED,
+};
