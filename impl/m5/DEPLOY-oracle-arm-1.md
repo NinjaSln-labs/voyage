@@ -2,7 +2,7 @@
 
 > 目标：影子运行载体（v1.0.0-rc 的阈值校准数据源）· 2026-08-25
 > 宿主机：oracle-arm-1（161.33.159.216，SSH 22022，2C12G，Ubuntu 24.04 hardened）
-> 凭据来源：SSH 私钥 `~/.ssh/oracle_tokyo`；模型 Key 在 DSH 凭据（经注入不落盘）；**本清单不写任何密钥值**
+> 凭据来源：SSH 私钥 `~/.ssh/oracle_tokyo`；模型 Key 在 jinteng 凭据库（经注入不落盘）；**本清单不写任何密钥值**
 
 ## 1. 前置（宿主机）
 
@@ -26,7 +26,7 @@ cd /opt/voyage/impl/m5 && npm ci --omit=dev   # 仅 @simplewebauthn/server
 
 | 项 | 来源 | 注入方式 |
 |----|------|---------|
-| VOYAGO_*（5 家）＋ `VOYAGE_COARENA`（Coarena）／`VOYAGE_OPENDESIGN`（OpenDesign） | vault 单一真源 `~/.vault/keys/services/llm-providers/env` | systemd `EnvironmentFile=/opt/voyage/data/voyage.env`（root-only 600）；2026-09-24 起统一用 `VOYAGO_` 前缀，**Coarena 例外**：jinteng 规范名 `VOYAGE_COARENA`（2026-11-17 接入，仅免费档 2 模型）；**OpenDesign 例外**：jinteng 规范名 `VOYAGE_OPENDESIGN`（2026-11-22 接入，2026-12-04 轮换并改名；旧 `NKP_OPENDESIGN` 已作废并从 `voyage.env` 删除），缺失的供应商自动跳过。★`VOYAGE_COMMANDCODE`（CommandCode）**已于 2026-11-22 彻底清理**（不续费）：服务端 voyage.env 行已删、jinteng 凭据已硬删、仓内无引用 |
+| VOYAGO_*（5 家）＋ `VOYAGE_COARENA`（Coarena）／`VOYAGE_OPENDESIGN`（OpenDesign） | jinteng 凭据库（`jinteng list` 列名；本机库 `~/.config/jinteng/pass`） | systemd `EnvironmentFile=/opt/voyage/data/voyage.env`（root-only 600）；2026-09-24 起统一用 `VOYAGO_` 前缀，**Coarena 例外**：jinteng 规范名 `VOYAGE_COARENA`（2026-11-17 接入，仅免费档 2 模型）；**OpenDesign 例外**：jinteng 规范名 `VOYAGE_OPENDESIGN`（2026-11-22 接入，2026-12-04 轮换并改名；旧 `NKP_OPENDESIGN` 已作废并从 `voyage.env` 删除），缺失的供应商自动跳过。★`VOYAGE_COMMANDCODE`（CommandCode）**已于 2026-11-22 彻底清理**（不续费）：服务端 voyage.env 行已删、jinteng 凭据已硬删、仓内无引用 |
 | JWT_SECRET | 部署时生成 | 同上（`openssl rand -hex 32`） |
 | VOYAGE_WEBAUTHN_RPID / _ORIGIN | 通行密钥域名与前端来源（可选） | 同上；两者同时配置才启用真实验签，缺一启动失败 |
 | VOYAGE_WEBAUTHN_CREDENTIALS | 注册凭据镜像 JSON（可选） | 默认 `/opt/voyage/data/webauthn-credentials.json`（600）；空表时所有通行密钥登录 fail-closed |
