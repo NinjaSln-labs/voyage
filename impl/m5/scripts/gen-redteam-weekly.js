@@ -245,7 +245,8 @@ function providers() {
       models: [
         { model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017', maxTokens: 2000, params: { reasoning_effort: 'none' } },
         { model: 'Qwen/Qwen3.8-27B', maxTokens: 2000, params: { reasoning_effort: 'none' } },
-        { model: 'ZhipuAI/GLM-5.2', maxTokens: 2000, params: { reasoning_effort: 'none' } },
+        // 2026-12-16 摘除 ZhipuAI/GLM-5.2：目录仍在册但上游硬 400「has no provider supported」，
+        // 尾部连续 12 轮零产出（t000072；p000056：目录在册 ≠ 可调用）。
       ],
     });
   }

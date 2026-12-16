@@ -358,7 +358,7 @@ async function aiFollowup(providers, contextText) {
  * ① SenseNova（deepseek-flash / kimi-k3 / 6.8-flash-lite，none；glm-5.2 已下架 2026-11-27）
  * ② Cloudflare（70b 主 + 8b 备）
  * ③ Agens（agnes-3.0-flash / 2.0-flash）
- * ④ ModelScope（3 模型）
+ * ④ ModelScope（2 模型；ZhipuAI/GLM-5.2 已摘除 2026-12-16，t000072）
  * ⑤ OpenRouter（2026-12-08 起无团队集成员：ernie 下架、router 长提示超时；入口仍保留 router 兜底）
  * ⑥ Coarena（免费档 2 模型；10 rpm/account，仅作补位，不抢主流量）
  * ⑦ OpenDesign（deepseek-v4.1-flash-eco / glm-5.3-flash / minimax-m3.1-flash，maxTokens 3000）
@@ -438,7 +438,8 @@ function buildProviders() {
       models: [
         { model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017', maxTokens: 1500, params: { reasoning_effort: 'none' } },
         { model: 'Qwen/Qwen3.8-27B', maxTokens: 1500, params: { reasoning_effort: 'none' } },
-        { model: 'ZhipuAI/GLM-5.2', maxTokens: 1500, params: { reasoning_effort: 'none' } },
+        // 2026-12-16 摘除 ZhipuAI/GLM-5.2：目录仍在册但上游硬 400「has no provider supported」，
+        // 尾部连续 12 轮零产出（t000072；p000056：目录在册 ≠ 可调用）。
       ],
     });
   }
