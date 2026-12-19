@@ -49,6 +49,15 @@ cd /opt/voyage/impl/m5 && npm ci --omit=dev   # 仅 @simplewebauthn/server
 - **处置**：`simulate-traffic.js`／`gen-redteam-weekly.js` 两处团队集摘除该槽；ModelScope 余 `DeepSeek-V4.1-Flash-1017`＋`Qwen3.8-27B` 两模型；**不补位**（`ZhipuAI/GLM-4.7-Flash` 虽在册，未按 p000056/p000075 做三模式与推理档长周期实测，不与断供同批引入）。入口 `run-ingress.js` 单模型未用过该 id ⇒ 入口未动、不重启。
 - **部署与验证（2026-12-16）**：2 文件同步 oracle-arm-1，远端 md5 与本地全等；手动 sim `sent 32 / degraded 0 / deadlock 0`、`gen` 10 个来源且无 GLM-5.2 失败；三集门禁 public+hidden **126/126**、redteam **27/27** 全过；health-check 全绿（近 24h n=931、5xx/带凭证 401/degraded 均 0）；本地全链 **722/721/0/1**（skip 1 = e2e-real）。
 
+**2026-12-19 变更原因（死模型检测器分离「已摘除」与「正在死透」，t000073）**：
+- **症状**：日聚合 `modelHealth` 两清单**当天报出的三个条目全是已摘除模型**（误报率 100%）——`producedZero` 列 `coarena/deepseek-v4-1-flash-1017`（failRuns=24）与 `coarena/ergo-1-0`（failRuns=24，末次 2026-12-14T06:44Z），`tailStreak` 列 `modelscope/ZhipuAI/GLM-5.2`（streak **12** 冻结、末次 2026-12-16T02:44Z）。三者均已在 t000071／t000072 主动摘除。
+- **成因**：两条判据都预设「该模型**仍被调用**」。`tailStreak` 从模型**最后一次出现的轮次**往回数连续失败，模型不再被调用后该计数**冻结不变** ⇒「我们摘掉的模型」与「上游断供的模型」在数据上完全同形 ⇒ 每日误报到出窗为止（GLM-5.2 将误报到 12-23）。
+- **判据依据（现网实测）**：近 **40** 轮 sim 的在册模型集合**逐轮完全稳定**（恒 **11** 个），唯一变动即 `2026-12-16T04:16:46Z` 摘除 GLM-5.2 那一刻 ⇒「在册模型每轮都出现（产出或失败都算出现）」⇒ 缺席即被摘除，不是抖动。
+- **处置**：`collect-metrics.js` 增加 `retireAfterRounds`（默认 **3**）判据——**该模型最后一次出现之后又过了 ≥K 轮** ⇒ 判「已摘除」，单列 `modelHealth.retired`（**不静默丢弃、仍可查**），不进 `producedZero`／`tailStreak` 两清单。口径要点：①「轮」＝**不同时间戳**数（生产里每轮 sim 一行一个时间戳，测试夹具里同一时刻可能多行）；② 缺席轮数以**该模型最后一次出现的轮号**为基准往后数，不能拿「总轮数 - 序号」当缺席轮数（否则仍在最近一轮被调用的模型会被误判退役）。
+- **真信号未被吞（现网 19 日回放逐日验证）**：真死模型在**被摘除前仍照旧报出**——`coarena/gpt-6-luna`／`gemini-3-8-flash` 12-01 当日即报、`openrouter/baidu/ernie-5.5-flash-preview:free` 12-07 当日即报、`modelscope/ZhipuAI/GLM-5.2` 12-15 当日即报；各自被摘除当天（12-02／12-08／12-16）即转入 `retired`。**7/7 退役条目与真实摘除事件一一对应**（sensenova/glm-5.2 11-27、luna+gemini 12-02、flint-v1.0 12-04、ernie 12-08、coarena 两模型 12-14、GLM-5.2 12-16），零误退役、零漏报。
+- **防漂移**：`collect-metrics.test.js` 新增 t000073 用例（已摘除模型不进两清单且单列 `retired`；**反向回归**——仍在调用且硬失败的模型须照旧判死；缺席不足 K 轮的宽限）。
+- **部署与验证（2026-12-19）**：2 文件（1 脚本 + 1 测试）同步 oracle-arm-1，远端 md5 与本地**全等**（`af880bf32910572d87c0a4ce94126573`／`7a64f7d2340fc1659dc6827fee4c0692`）；远端 `node --test` **11/11** 全过；生产手动日聚合复验新口径：`producedZero` 与 `tailStreak` **均空**（真无死模型），`retired` 三条（coarena 两模型 62 轮、GLM-5.2 39 轮）带最近错误原文可查；入口未动**不重启 ingress**（该脚本由 `voyage-daily` timer 运行时读取）；三集门禁 public+hidden **126/126**、redteam **27/27** 全过；health-check 全绿（近 24h n=899、5xx/带凭证 401/degraded 均 0）；本地全链 **723/722/0/1**（skip 1 = e2e-real）。
+
 **2026-12-08 变更原因（OpenRouter ernie 免费档下架，t000070）**：
 - **症状**：`openrouter/baidu/ernie-5.5-flash-preview:free` 自 2026-12-07T04:42Z 起每轮失败，原文 `This model is unavailable for free. The paid version is available now - use this slug instead: baidu/ernie-5.5-flash-preview`；`/api/v1/models` 已无该 `:free` 条目，sim 尾部连续 **14 轮硬 404、零产出**（lastGen 2026-12-07T02:40Z）⇒ p000064 判据成立。
 - **候选实测**：11 个在册 `:free` 里 nvidia／particle／liquid／google-gemma 系全部被账户隐私策略 `free model training violation` 过滤——d000004 已裁定不放行，这类 404 不再当待修缺陷；`recursive/flint-v1.1`、`~recursive/flint-latest`、`openrouter/free` 短提示均 6/6，但长提示（sim avoidHint 约 1200 字 + low）**60s 全部超时** ⇒ 没有可进团队集/评测主槽的替代。

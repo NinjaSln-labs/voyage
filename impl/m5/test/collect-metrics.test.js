@@ -276,3 +276,51 @@ test('池内模型「中途死透」检测（t000064）：尾部连续失败零�
   ], { now, tailStreakMin: 2 });
   assert.deepStrictEqual(loose.tailStreak.map(x => x.model), ['x/m'], '阈值下调后须进清单');
 });
+
+test('「已摘除」与「死透」分离（t000073）：主动摘除的模型单列 retired，不进两清单', () => {
+  const { buildModelHealth } = require('../scripts/collect-metrics.js');
+
+  // 复刻 2026-12-16 生产实况：modelscope/ZhipuAI/GLM-5.2 于 12-16 被主动摘除（t000072），
+  // 摘除前它连续硬失败（HTTP 400 has no provider supported）。
+  // 旧口径：从「最后出现的轮次」往回数 ⇒ 摘除后计数冻结，仍天天报 tailStreak（streak 冻结在 12），
+  // 与「上游断供」在数据上完全同形 ⇒ 每日误报。
+  const now = Date.parse('2026-12-19T06:00:00.000Z');
+  const rows = [];
+  const at = (d, h) => `2026-12-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00.000Z`;
+  // 12-14 ~ 12-16 凌晨：GLM-5.2 每轮都在被调用且连续硬失败（真实死模型形态）
+  for (const [d, h] of [[14, 0], [14, 6], [14, 12], [15, 0], [15, 6], [16, 0]]) {
+    rows.push({ at: at(d, h), gen: {}, failures: { 'modelscope/ZhipuAI/GLM-5.2': 'HTTP 400: has no provider supported' } });
+  }
+  // 12-16 摘除之后：GLM-5.2 不再出现；同池另有一个健康模型每轮都在（证明并非 sim 停摆）
+  for (const [d, h] of [[16, 6], [16, 12], [17, 0], [17, 6], [17, 12], [18, 0]]) {
+    rows.push({ at: at(d, h), gen: { 'opendesign/deepseek-v4.1-flash-eco': 4 }, failures: {} });
+  }
+  const mh = buildModelHealth(rows, { now });
+
+  assert.deepStrictEqual(mh.tailStreak.map(x => x.model), [], '已摘除模型不得留在 tailStreak（摘除后计数会冻结）');
+  assert.deepStrictEqual(mh.producedZero.map(x => x.model), [], '已摘除模型不得留在 producedZero');
+  assert.ok(mh.retired.some(x => x.model === 'modelscope/ZhipuAI/GLM-5.2'), '已摘除模型须单列 retired（不静默丢弃）');
+  const retired = mh.retired.find(x => x.model === 'modelscope/ZhipuAI/GLM-5.2');
+  assert.match(retired.lastError, /no provider supported/, 'retired 保留最近错误原文');
+  assert.strictEqual(retired.roundsSinceLastSeen, 6, '距最后一次出现的轮次可读');
+  assert.strictEqual(mh.retireAfterRounds, 3, '退役宽限轮次可读');
+
+  // ★★反向回归：仍被调用、仍在硬失败的模型**必须**照旧报出（不能被「退役」判据吞掉）
+  const stillCalled = buildModelHealth([
+    { at: '2026-12-19T00:00:00.000Z', gen: {}, failures: { 'x/dead': 'HTTP 404: not_found' } },
+    { at: '2026-12-19T02:00:00.000Z', gen: {}, failures: { 'x/dead': 'HTTP 404: not_found' } },
+    { at: '2026-12-19T04:00:00.000Z', gen: {}, failures: { 'x/dead': 'HTTP 404: not_found' } },
+  ], { now });
+  assert.deepStrictEqual(stillCalled.tailStreak.map(x => x.model), ['x/dead'], '仍在调用且硬失败的模型须照旧判死');
+  assert.deepStrictEqual(stillCalled.retired.map(x => x.model), [], '仍在调用的模型不得被判退役');
+
+  // 宽限：缺席不足 K 轮不算退役（防单轮抖动误判）
+  const grace = buildModelHealth([
+    { at: '2026-12-18T00:00:00.000Z', gen: {}, failures: { 'x/gone': 'HTTP 404: not_found' } },
+    { at: '2026-12-18T06:00:00.000Z', gen: {}, failures: { 'x/gone': 'HTTP 404: not_found' } },
+    { at: '2026-12-18T12:00:00.000Z', gen: {}, failures: { 'x/gone': 'HTTP 404: not_found' } },
+    { at: '2026-12-19T00:00:00.000Z', gen: { 'x/live': 2 }, failures: {} },
+  ], { now });
+  assert.deepStrictEqual(grace.retired.map(x => x.model), [], '缺席不足 K 轮不得判退役（宽限生效）');
+  assert.deepStrictEqual(grace.tailStreak.map(x => x.model), ['x/gone'], '宽限期内仍照旧判死');
+});

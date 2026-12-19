@@ -133,21 +133,40 @@ function buildSnapshot(accessRows, auditRows) {
  *     openrouter 下架族 20~61 轮全 404、coarena 两模型 13 轮全 400、opencode 31 轮全 403。
  *   - 仍活着（尾部混形态）：sensenova/deepseek-flash 5 轮全 429、openrouter/flint 3 轮混 timeout+内容层。
  *  两个清单互不替代：producedZero 管「整窗没活过」，tailStreak 管「中途死透」，并集才是完整视图。
+ *
+ * ★★t000073「已摘除」与「死透」的区分：上面两条判据都建立在「该模型**仍被调用**」的前提上——
+ *   tailStreak 从模型**最后一次出现的轮次**往回数连续失败；模型一旦不再被调用，这个计数就**冻结**
+ *   （实测 GLM-5.2 于 2026-12-16 主动摘除后，streak 天天冻结在 12 报到 12-23 出窗为止），
+ *   于是「我们摘掉的模型」与「上游断供的模型」在数据上完全同形 ⇒ 每日误报，逼后来者重复排查。
+ *   判据：**模型最后一次出现之后又过了 ≥ K 轮（retireAfterRounds，默认 3）** ⇒ 已不在活动调用点 ⇒ 判「已摘除」。
+ *   依据（现网实测）：近 40 轮 sim 的在册模型集合**逐轮完全稳定**（恒 11 个），唯一变动就是摘除那一刻，
+ *   即「在册模型每轮都会出现（产出或失败都算出现）」⇒ 缺席就是被摘除，不是抖动。
+ *   已摘除的模型**单列 retired**，不进 producedZero／tailStreak 两清单（不静默丢弃，仍可查）。
+ *   保守性：K=3 轮宽限，单轮缺席不算退役；模型若日后回归，下一轮即重新纳入两清单。
  */
-function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStreakMin = 3 } = {}) {
+function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStreakMin = 3, retireAfterRounds = 3 } = {}) {
   const cutoff = now - windowDays * 86400e3;
+  const inWindow = simRows.filter((r) => {
+    const t = Date.parse(r && r.at);
+    return Number.isFinite(t) && t >= cutoff;
+  });
+  // ★「轮次」＝**不同的时间戳**数：生产里每轮 sim 落一行、一个时间戳（一一对应），
+  //   但同一时刻可能有多行（测试夹具里 luna/kimi 分行记录同一轮）⇒ 按时间戳归并才是「轮」。
+  //   时间戳排序后编号，模型出现的轮号即其 roundIndex；退役判据＝「最后一次出现之后还过了几轮」。
+  const stamps = [...new Set(inWindow.map((r) => r.at))].sort();
+  const roundOf = new Map(stamps.map((s, i) => [s, i]));
+  const rounds = stamps.length; // 窗口内总轮数
+  const lastRound = rounds - 1;
   const byModel = new Map();
   const ensure = (model) => {
     let m = byModel.get(model);
     if (!m) {
-      m = { produced: 0, failRuns: 0, failDays: new Set(), lastError: null, lastFailedAt: null, tail: [] };
+      m = { produced: 0, failRuns: 0, failDays: new Set(), lastError: null, lastFailedAt: null, tail: [], lastSeenRound: -1, lastSeenAt: null };
       byModel.set(model, m);
     }
     return m;
   };
-  for (const r of simRows) {
-    const t = Date.parse(r && r.at);
-    if (!Number.isFinite(t) || t < cutoff) continue;
+  for (const r of inWindow) {
     for (const [model, n] of Object.entries(r.gen || {})) ensure(model).produced += n;
     for (const [model, err] of Object.entries(r.failures || {})) {
       const m = ensure(model);
@@ -160,6 +179,8 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStrea
     const seen = new Set([...Object.keys(r.gen || {}), ...Object.keys(r.failures || {})]);
     for (const model of seen) {
       const m = ensure(model);
+      m.lastSeenRound = roundOf.get(r.at);
+      m.lastSeenAt = r.at;
       m.tail.push({
         at: r.at,
         produced: Object.prototype.hasOwnProperty.call(r.gen || {}, model),
@@ -168,8 +189,23 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStrea
       });
     }
   }
+  // 已摘除判定（t000073）：模型最后一次出现之后**又过了 ≥ retireAfterRounds 轮** ⇒ 不再是活动调用点。
+  // 口径：以**该模型最后一次出现的轮号**为基准往后数（不能拿「总轮数 - 序号」当缺席轮数——
+  // 同一模型未必每轮都出现，仍在最近一轮被调用的模型会被误判退役）。
+  // 宽限：缺席不足 K 轮不算退役；模型若日后回归，下一轮即重新纳入两清单。
+  const isRetired = (m) => m.lastSeenRound >= 0 && lastRound - m.lastSeenRound >= retireAfterRounds;
+  const retired = [...byModel.entries()]
+    .filter(([, m]) => isRetired(m))
+    .map(([model, m]) => ({
+      model,
+      lastSeenAt: m.lastSeenAt,
+      lastFailedAt: m.lastFailedAt,
+      lastError: m.lastError,
+      roundsSinceLastSeen: lastRound - m.lastSeenRound,
+    }))
+    .sort((a, b) => (b.roundsSinceLastSeen - a.roundsSinceLastSeen) || a.model.localeCompare(b.model));
   const producedZero = [...byModel.entries()]
-    .filter(([, m]) => m.produced === 0 && m.failRuns > 0)
+    .filter(([, m]) => m.produced === 0 && m.failRuns > 0 && !isRetired(m))
     .map(([model, m]) => ({
       model,
       failRuns: m.failRuns,
@@ -182,6 +218,7 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStrea
   // 尾部连续「失败且零产出」轮次数：从最新一轮往回数，遇「该轮有产出」或「该轮未失败」即停。
   // ★★并追加「尾部全是硬失败」条件：限流族（429）/超时/内容层形态不判死（见文件头注释的校准数据）。
   const tailStreak = [...byModel.entries()]
+    .filter(([, m]) => !isRetired(m))
     .map(([model, m]) => {
       let streak = 0;
       const errs = [];
@@ -203,7 +240,7 @@ function buildModelHealth(simRows, { now = Date.now(), windowDays = 7, tailStrea
     .filter((x) => x.streak >= tailStreakMin && x.hardFailures >= tailStreakMin)
     .sort((a, b) => b.streak - a.streak);
 
-  return { windowDays, producedZero, tailStreak, tailStreakMin };
+  return { windowDays, producedZero, tailStreak, tailStreakMin, retired, retireAfterRounds };
 }
 
 /** 硬失败判定：上游**明确拒绝**该模型（HTTP 4xx 且非 429）⇒ 判死候选。
