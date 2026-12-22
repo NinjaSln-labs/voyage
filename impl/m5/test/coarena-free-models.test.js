@@ -14,6 +14,7 @@ const {
   COARENA_PRIMARY,
   COARENA_MAX_TOKENS,
   COARENA_ENABLED,
+  COARENA_CANDIDATES,
 } = require('../scripts/coarena-free-models.js');
 
 // 2026-12-22 取自上游 402 响应体原文的免费档名单（快照）——本班只把实测通过的放进去。
@@ -45,8 +46,30 @@ test('CO2 推理档：deepseek 下发 none（实测支持，reasoning_tokens=0�
 
 test('CO3 被地域封锁的模型不得再出现在免费档清单（p000079）', () => {
   const models = Object.values(COARENA_FREE_MODELS).map((m) => m.model);
-  for (const blocked of ['gpt-6-luna', 'gemini-3-8-flash']) {
+  // 2026-12-22 免费档新名单把 GPT-6.x 全家写进了 402 名单，但**账号侧地域封锁同样覆盖它们**
+  // （原样实调四个都恒 400 "not available … accounts created in your country or region (HK)"）
+  // ⇒ 在名单里 ≠ 能调用，别因「402 名单点名了它」就回链。
+  for (const blocked of ['gpt-6-luna', 'gemini-3-8-flash', 'gpt-6-1-terra', 'gpt-6-1-sol', 'gpt-6-2-sol']) {
     assert.ok(!models.includes(blocked), `${blocked} 对本账号地域封锁（400 model_region_restricted），不得回链`);
+  }
+});
+
+test('CO3d 不在免费档的模型（402）不得回链（2026-12-22：Astra 三兄弟）', () => {
+  const models = Object.values(COARENA_FREE_MODELS).map((m) => m.model);
+  for (const paid of ['gpt-6-astra', 'gpt-6-2-astra', 'gpt-6-3-astra']) {
+    assert.ok(!models.includes(paid), `${paid} 不在免费档（恒 402 insufficient_quota），不得回链`);
+  }
+});
+
+test('CO3e 待验证候选不得混入活动清单（2026-12-22：上游容量 503 ⇒ 恒失败槽）', () => {
+  // 候选只在 COARENA_CANDIDATES 里留案（上游容量恢复后再实测入链）；混进活动清单＝每次
+  // failover 白打一次 503。断言两者互斥。
+  const active = new Set(Object.values(COARENA_FREE_MODELS).map((m) => m.model));
+  const candidates = Object.values(COARENA_CANDIDATES);
+  assert.ok(candidates.length >= 1, '候选表须留案（容量恢复后据以复测）');
+  for (const c of candidates) {
+    assert.ok(!active.has(c.model), `${c.model} 未完成三模式验证，不得进活动清单`);
+    assert.strictEqual(c.state, 'upstream_capacity_503', `${c.model} 须标注状态，便于复测时判断`);
   }
 });
 

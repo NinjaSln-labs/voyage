@@ -1,4 +1,4 @@
-// Coarena 免费档模型单一真源（2026-12-02 实测修订）。
+// Coarena 免费档模型单一真源（2026-12-22 实测修订）。
 //
 // 免费账号只开放以下若干模型，其余模型一律 402，原文点名。
 // ★2026-12-22 免费档名单已变（取自当日 402 响应体原文）：
@@ -9,6 +9,18 @@
 //   已作废——免费档会漂移，改名单时必须重新按 402 原文取数（p000051 同族）。
 // 目录 /models 返回 24 个模型 ≠ 可调用（在册不等于免费）；新增模型前必须按免费档原样实调，
 // 不能只看目录或定价页。
+//
+// ★2026-12-22 新名单逐个原样实调结论（`probe-model.js`，生产机）——**名单 ≠ 可用**：
+//   - `deepseek-v4-1-flash-1017`（**唯一已接入**）：三模式通过（prompt_only 6/6、
+//     json_object 4/6——缺 2 条是上游 10rpm 限流 429 非解析失败、json_schema 6/6）⇒ 在链。
+//   - `gpt-6-luna` / `gpt-6-1-terra` / `gpt-6-1-sol` / `gpt-6-2-sol`：虽在免费档名单里，但
+//     对本账号（HK）恒返 HTTP 400 "not available on the Coarena Model API to accounts created
+//     in your country or region (HK)" ⇒ **账号侧地域封锁**（p000079 同族），参数与端点均绕不过
+//     ⇒ 不得入链（**新增的 GPT-6.x 全家同样被封锁**，别因它在 402 名单里就以为能用）。
+//   - `gpt-6-astra` / `gpt-6-2-astra` / `gpt-6-3-astra`：在目录里但**不在免费档** ⇒ 402 ⇒ 不得入链。
+//   - `recursive-flint-v1-1-free` / `glm-5-3-free`：在免费档名单里，但连续 6 次（约 10 分钟）
+//     恒 503 `upstream_capacity`（"The model provider is at capacity for Coarena right now"）⇒
+//     上游容量不足，**无法完成三模式验证** ⇒ 暂不入链（5xx 不判死，p000067），见下方候选表。
 //
 // ★2026-12-02 地域封锁（p000079）：gpt-6-luna 与 gemini-3-8-flash 对本账号（HK）恒返
 //   HTTP 400 "model_region_restricted"——原文 "is not available on the Coarena Model API to
@@ -73,6 +85,16 @@ const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'];
 //   ⇒ 恢复条件满足，开关改回 true（六处调用点一并恢复）。
 const COARENA_ENABLED = true;
 
+// ★2026-12-22 待验证候选（在免费档名单内，但**未完成三模式验证**⇒ 不得入链）：
+//   上游容量不足（503 upstream_capacity），属可自愈的瞬时态（p000067）⇒ 保留在案，
+//   容量恢复后按 p000056/p000075 三模式＋推理档实测通过再移入 COARENA_FREE_MODELS。
+//   ★这两个不在链里是**故意的**：把恒 503 的槽放进入口链＝每次 failover 白打一次 503。
+const COARENA_CANDIDATES = Object.freeze({
+  'coarena-flint-v1-1': Object.freeze({ model: 'recursive-flint-v1-1-free', state: 'upstream_capacity_503', checkedAt: '2026-12-22' }),
+  'coarena-glm-5-3': Object.freeze({ model: 'glm-5-3-free', state: 'upstream_capacity_503', checkedAt: '2026-12-22' }),
+});
+
 module.exports = {
   COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_PRIMARY, COARENA_MAX_TOKENS, COARENA_ENABLED,
+  COARENA_CANDIDATES,
 };
