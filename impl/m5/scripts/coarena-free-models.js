@@ -1,7 +1,12 @@
 // Coarena 免费档模型单一真源（2026-12-02 实测修订）。
 //
-// 免费账号只开放以下 4 个模型，其余模型一律 402，原文点名（2026-12-02 取自 402 响应体）：
-//   "Free accounts can use GPT-6 Luna, Gemini 3.8 Flash, DeepSeek V4.1 Flash 1017 and Ergo 1.0."
+// 免费账号只开放以下若干模型，其余模型一律 402，原文点名。
+// ★2026-12-22 免费档名单已变（取自当日 402 响应体原文）：
+//   "Free accounts can use Recursive Flint v1.1 Free, GLM 5.3 Free, DeepSeek V4.1 Flash 1017,
+//    GPT-6 Luna, GPT-6.1 Terra, GPT-6.1 Sol and GPT-6.2 Sol."
+//   ⇒ **Ergo 1.0 已移出免费档**（12-22 原样实调恒 402）、luna/gemini-3-8-flash 不在名单内。
+//   2026-12-02 的旧名单（"GPT-6 Luna, Gemini 3.8 Flash, DeepSeek V4.1 Flash 1017 and Ergo 1.0"）
+//   已作废——免费档会漂移，改名单时必须重新按 402 原文取数（p000051 同族）。
 // 目录 /models 返回 24 个模型 ≠ 可调用（在册不等于免费）；新增模型前必须按免费档原样实调，
 // 不能只看目录或定价页。
 //
@@ -44,13 +49,16 @@ const COARENA_MAX_TOKENS = 3000;
 const COARENA_FREE_MODELS = Object.freeze({
   // 键名即入口链 provider id（带模型后缀，避免健康度把多个模型记成一家）。
   'coarena-deepseek': Object.freeze({ model: 'deepseek-v4-1-flash-1017', reasoningEffort: 'none', maxTokens: COARENA_MAX_TOKENS }),
-  // ergo-1-0：2026-12-02 新增入免费档，接替被地域封锁的 gpt-6-luna；2026-12-04 起评测单槽改回 deepseek。
-  'coarena-ergo': Object.freeze({ model: 'ergo-1-0', reasoningEffort: null, maxTokens: COARENA_MAX_TOKENS }),
+  // ★2026-12-22 免费档变更：上游把 ergo-1-0 移出免费档——原样实调恒 402
+  //   「Ergo 1.0 is not part of the free tier. Free accounts can use Recursive Flint v1.1 Free,
+  //    GLM 5.3 Free, DeepSeek V4.1 Flash 1017, GPT-6 Luna, GPT-6.1 Terra, GPT-6.1 Sol and GPT-6.2 Sol.」
+  //   ⇒ 摘除该槽（留在链上＝每次 failover 都白打一次 402）。新名单里的其它模型**未**按 p000056
+  //   做三模式与推理档实测 ⇒ 本班不补位（不把未验证的模型混进同一批上线）。
 });
 
 // 评测/回放链单槽改用 deepseek（2026-12-04 实测：sim 近 31 轮 deepseek 1 次失败、ergo 21 次
 // （9 空壳 + 11 503 + 1 截断）；deepseek p50 0.76s、ergo 1.45s 且 503 容量错频繁）。
-// 入口链两个都放（deepseek 先、ergo 后），ergo 仍作团队集轮转成员。
+// 2026-12-22：ergo 402 出免费档后入口链只余 deepseek 一槽（团队集轮转成员同此）。
 const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'];
 
 // ★2026-12-14 维护态摘除（p000084）：CoArena 自 12-11T18:36Z–20:36Z 起全 API 503
@@ -59,7 +67,11 @@ const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'];
 //   关闭；**真源与凭据 VOYAGE_COARENA 保留、不删**。
 //   恢复条件＝维护结束（503 消失）且按 p000056 原样实调三模式通过 ⇒ 改回 true，
 //   部署本文件并重启 ingress（其余脚本运行时读取，无需改代码）。
-const COARENA_ENABLED = false;
+// ★2026-12-22 恢复：维护已结束（503 消失，原样实调不再返 maintenance_mode），
+//   三模式复测 `deepseek-v4-1-flash-1017`——prompt_only 6/6 解析 6/6 分类正确（p50 1757ms）、
+//   json_object 4/6（缺 2 条是上游 10 rpm 限流 429，非解析失败）、json_schema 6/6（p50 826ms）
+//   ⇒ 恢复条件满足，开关改回 true（六处调用点一并恢复）。
+const COARENA_ENABLED = true;
 
 module.exports = {
   COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_PRIMARY, COARENA_MAX_TOKENS, COARENA_ENABLED,

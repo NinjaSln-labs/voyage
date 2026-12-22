@@ -1,7 +1,9 @@
-// Coarena 免费档边界：免费账号只开放 4 个模型，误加付费模型会在运行期 402 并抬高降级。
+// Coarena 免费档边界：免费账号只开放少数模型，误加付费模型会在运行期 402 并抬高降级。
 // ★2026-12-02（p000079）：gpt-6-luna 与 gemini-3-8-flash 对本账号（HK）恒 400
-//   model_region_restricted（账号侧地域限制，参数/端点均绕不过）⇒ 已从免费档清单摘除，
-//   换 ergo-1-0 补位。本组断言同时锚定「被封锁的模型不得再回链」。
+//   model_region_restricted（账号侧地域限制，参数/端点均绕不过）⇒ 已从免费档清单摘除。
+// ★2026-12-22：上游把 ergo-1-0 移出免费档（恒 402），免费档名单整体换血
+//   （"Recursive Flint v1.1 Free, GLM 5.3 Free, DeepSeek V4.1 Flash 1017, GPT-6 Luna,
+//     GPT-6.1 Terra, GPT-6.1 Sol and GPT-6.2 Sol"）⇒ 本组断言同时锚定「已出免费档的模型不得回链」。
 'use strict';
 
 const { test } = require('node:test');
@@ -14,30 +16,54 @@ const {
   COARENA_ENABLED,
 } = require('../scripts/coarena-free-models.js');
 
-test('CO1 Coarena 免费模型恰好两个且 ID 与实测一致', () => {
+// 2026-12-22 取自上游 402 响应体原文的免费档名单（快照）——本班只把实测通过的放进去。
+const UPSTREAM_FREE_LIST_2026_12_22 = [
+  'Recursive Flint v1.1 Free',
+  'GLM 5.3 Free',
+  'DeepSeek V4.1 Flash 1017',
+  'GPT-6 Luna',
+  'GPT-6.1 Terra',
+  'GPT-6.1 Sol',
+  'GPT-6.2 Sol',
+];
+
+test('CO1 Coarena 免费模型清单与实测一致（2026-12-22 免费档换血后余 1 个）', () => {
   assert.strictEqual(COARENA_BASE_URL, 'https://coarena.ai/api/v1');
   assert.deepStrictEqual(Object.keys(COARENA_FREE_MODELS), [
     'coarena-deepseek',
-    'coarena-ergo',
   ]);
   assert.deepStrictEqual(
     Object.values(COARENA_FREE_MODELS).map((m) => m.model),
-    ['deepseek-v4-1-flash-1017', 'ergo-1-0'],
+    ['deepseek-v4-1-flash-1017'],
   );
 });
 
-test('CO2 推理档：deepseek 下发 none；ergo 不下发（null）', () => {
+test('CO2 推理档：deepseek 下发 none（实测支持，reasoning_tokens=0）', () => {
   // deepseek-1017 实测支持 reasoning_effort=none（reasoning_tokens=0）。
   assert.strictEqual(COARENA_FREE_MODELS['coarena-deepseek'].reasoningEffort, 'none');
-  // ergo-1-0 实测 null/none/low/medium/high 全 200 且 reasoning_tokens=0 ⇒ 省略即最优，
-  // 与 opendesign 同款口径（不下发）。
-  assert.strictEqual(COARENA_FREE_MODELS['coarena-ergo'].reasoningEffort, null);
 });
 
 test('CO3 被地域封锁的模型不得再出现在免费档清单（p000079）', () => {
   const models = Object.values(COARENA_FREE_MODELS).map((m) => m.model);
   for (const blocked of ['gpt-6-luna', 'gemini-3-8-flash']) {
     assert.ok(!models.includes(blocked), `${blocked} 对本账号地域封锁（400 model_region_restricted），不得回链`);
+  }
+});
+
+test('CO3b 已移出免费档的模型不得回链（2026-12-22：ergo-1-0 恒 402）', () => {
+  // 上游免费档名单换血 ⇒ 名单外的模型一律 402（留在链上＝每次 failover 白打一次 402）。
+  const models = Object.values(COARENA_FREE_MODELS).map((m) => m.model);
+  assert.ok(!models.includes('ergo-1-0'), 'ergo-1-0 于 2026-12-22 移出免费档（402），不得回链');
+});
+
+test('CO3c 清单内模型须在实测免费档名单内（防误加付费模型，运行期会 402）', () => {
+  // 只做「白名单 ⊆ 上游名单」的静态闸：新增模型前须按 p000056 三模式实调并更新这份快照。
+  const known = {
+    'deepseek-v4-1-flash-1017': 'DeepSeek V4.1 Flash 1017',
+  };
+  for (const m of Object.values(COARENA_FREE_MODELS)) {
+    assert.ok(UPSTREAM_FREE_LIST_2026_12_22.includes(known[m.model] || ''),
+      `${m.model} 不在 2026-12-22 实测的免费档名单内（${UPSTREAM_FREE_LIST_2026_12_22.join(' / ')}）`);
   }
 });
 
