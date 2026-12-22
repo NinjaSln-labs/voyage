@@ -60,7 +60,28 @@ function openaiCompat(id, baseURL, apiKey, model, timeoutMs, maxTokens, extraPar
   const params = { ...(extraParams || {}) };
   if (jsonMode) params.response_format = { type: jsonMode };
   const inner = createAgensAdapter({ apiKey, model, endpoint: `${baseURL.replace(/\/$/, '')}/chat/completions`, timeoutMs, ...(maxTokens ? { maxTokens } : {}), ...(Object.keys(params).length ? { extraParams: params } : {}) });
-  return { id, interpret: (t, ctx) => inner.interpret(t, ctx), search: () => Promise.resolve([]) };
+  return {
+    id,
+    // ★t000074 错误文案归因到本家：适配器是 OpenAI 兼容通用件，文案统一写 'agens http N'——
+    //   挂在别家名下时运维按文案判因会认错门（opendesign 的 404 在 provider-health 里显示成
+    //   'agens http 404'，读起来像 agens 挂了）。这里保留 status/code（失败分类靠它们），
+    //   只把文案换成 '<provider id> http N'。
+    interpret: async (t, ctx) => {
+      try {
+        return await inner.interpret(t, ctx);
+      } catch (e) {
+        if (e && typeof e.status === 'number') {
+          const err = new Error(`${id} http ${e.status}`);
+          err.code = e.code;
+          err.status = e.status;
+          err.body = e.body;
+          throw err;
+        }
+        throw e;
+      }
+    },
+    search: () => Promise.resolve([]),
+  };
 }
 
 /** 按环境变量组装可用供应商列表（缺 Key 的自动跳过）。
@@ -98,7 +119,12 @@ function buildProviderList() {
     list.push(openaiCompat('cloudflare', cfBase, process.env.VOYAGO_CLOUDFLARE, '@cf/meta/llama-3.1-8b-instruct-fp8-fast', timeoutMs, undefined, undefined, 'json_object'));
     // 同家第二模型（sim 成功率 100%、实测 1347ms/JSON 5/5）：3.1-8b 不可用时同端点直接换模型，
     // 不用跨家再等一轮网络往返。id 带模型后缀，否则健康度会把两家模型记成一家。
-    list.push(openaiCompat('cloudflare-70b', cfBase, process.env.VOYAGO_CLOUDFLARE, '@cf/meta/llama-3.3-70b-instruct-fp8-fast', timeoutMs, undefined, undefined, 'json_object'));
+    // ★t000074（2026-12-22 实测）：**70b 不开 json_object**——两次独立实测同结果：
+    //   12-04 实测 json_object 仅 2/6（invalid_action_class）；12-22 用 probe-model.js 三模式复测，
+    //   prompt_only 6/6 解析 6/6 分类正确（p50 918ms），json_object 仍只有 2/6（4 条 invalid_action_class）。
+    //   ⇒ 协议级 JSON 约束对 70b 是**负收益**（强制 JSON 但内容错），团队集（sim/redteam 不带
+    //   json_object）里 70b 每轮稳定出 6~8 条也印证这点 ⇒ 关掉，解析交给 parseStructured。
+    list.push(openaiCompat('cloudflare-70b', cfBase, process.env.VOYAGO_CLOUDFLARE, '@cf/meta/llama-3.3-70b-instruct-fp8-fast', timeoutMs, undefined, undefined));
   }
   if (process.env.VOYAGO_OPENROUTER) {
     // 2026-12-08：ernie-5.5-flash:free 免费档下架（尾部 14 轮硬 404），免费池只剩 router
@@ -168,29 +194,92 @@ function buildProviderList() {
  * 每家失败原因随错误上抛，调用方可据此归因。
  */
 const RATE_LIMIT_SKIP_THRESHOLD = 3;   // 同一供应商连续 429 达此数即在本请求内跳过
+// ★t000074（2026-12-22）健康分口径修复——治「一次失败永久出局、链首被饿死」。
+// 旧口径：健康分 = **全量累计** ok - fail ⇒ 一家只要失败过一次，就永远比「从没试过」的家差
+//   ⇒ 再也不会被试到 ⇒ 链上最靠前（实测最快）的家被永久钉死。
+//   现网实证：2026-12-14 ingress 重启后，cloudflare 偶发**一次**内容坏形态（invalid_capability，
+//   历史占比约 0.3%）即被扣成 -1，此后 8 天再没被试过（provider-health 里 cloudflare ok 恒 0），
+//   入口 100% 流量压到 opendesign 单家 ⇒ p50 从 ~1020ms 回归到 ~3050ms，且「多供应商冗余」名存实亡。
+// 新口径（三件套）：
+//   ① 健康分 = **时间窗内的成功率**（只看最近 HEALTH_WINDOW_MS 的尝试；窗外的失败自动出窗，
+//      长期不用的家不靠「历史满分」霸占链首）；
+//   ② **闲置探活**（半开）：上次失败后一直没人再试它、冷却期满 ⇒ 允许插队试一次；探成即恢复
+//      （窗口重置），探败继续后置——降权的家有回来的路，不会被永久出局；
+//   ③ 并列时保持硬编码序（实测 p50 最小的家在前），与旧版「无数据时行为一致」的口径不冲突。
+const HEALTH_WINDOW_MS = 60 * 60 * 1000;    // 健康分时间窗（1 小时）
+const REVIVAL_COOLDOWN_MS = 10 * 60 * 1000;  // 探活冷却（10 分钟）
+const HEALTH_NEUTRAL = 0.5;                 // 窗内无数据＝中性（既不领先也不垫底）
 
 function createFailoverModel(providers, opts = {}) {
   const threshold = Number.isInteger(opts.rateLimitSkipThreshold) && opts.rateLimitSkipThreshold > 0
     ? opts.rateLimitSkipThreshold : RATE_LIMIT_SKIP_THRESHOLD;
+  const windowMs = Number.isInteger(opts.healthWindowMs) && opts.healthWindowMs > 0
+    ? opts.healthWindowMs : HEALTH_WINDOW_MS;
+  const cooldownMs = Number.isInteger(opts.revivalCooldownMs) && opts.revivalCooldownMs >= 0
+    ? opts.revivalCooldownMs : REVIVAL_COOLDOWN_MS;
   // 供应商健康度：连续 429 计数（成功即清零）；凭据失效标记（该家挂掉，后续请求直接跳过）
   const rateLimitCount = new Map();
   const authFailed = new Set();
   // 健康度统计（t000045 ④）：每家成功/失败计数 + 最近失败原因。
   // 为什么要有：降级分类只在**降级发生时**可见——等降级了才知道哪家坏了，已经晚了一轮；
   //   平时就该能直接看「哪家在限流、哪家凭据失效」，不用等故障发生。
+  // t000074：另记 attempts（时间窗内的成败序列）供健康分与探活判定。
   const stats = new Map();
-  for (const p of providers) stats.set(p.id, { ok: 0, fail: 0, lastError: null, lastReason: null });
+  const blankStat = () => ({ ok: 0, fail: 0, lastError: null, lastReason: null, attempts: [], lastAttemptAt: 0, lastOutcome: null });
+  for (const p of providers) stats.set(p.id, blankStat());
   const statOf = (id) => {
     let s = stats.get(id);
-    if (!s) { s = { ok: 0, fail: 0, lastError: null, lastReason: null }; stats.set(id, s); }
+    if (!s) { s = blankStat(); stats.set(id, s); }
     return s;
   };
 
-  /** 健康分：成功加分、失败减分；凭据失效直接出局（负无穷，永远排最后且被跳过）。 */
-  function healthScore(id) {
+  /** 修剪时间窗外的尝试（过期失败不再参与健康分——旧口径的「永久钉死」由此消失）。 */
+  function prune(s, now) {
+    const cutoff = now - windowMs;
+    let i = 0;
+    while (i < s.attempts.length && s.attempts[i].t < cutoff) i += 1;
+    if (i > 0) s.attempts.splice(0, i);
+  }
+
+  /** 健康分：时间窗内的成功率；窗内无数据＝中性；凭据失效直接出局（负无穷，永远排最后且被跳过）。 */
+  function healthScore(id, now = Date.now()) {
     if (authFailed.has(id)) return -Infinity;
     const s = statOf(id);
-    return s.ok - s.fail;
+    prune(s, now);
+    if (!s.attempts.length) return HEALTH_NEUTRAL;
+    let ok = 0;
+    for (const a of s.attempts) if (a.ok) ok += 1;
+    return ok / s.attempts.length;
+  }
+
+  /** 记一次尝试（成功/失败都记），并更新「上次结果」供探活判定。 */
+  function recordAttempt(id, ok, now) {
+    const s = statOf(id);
+    prune(s, now);
+    s.attempts.push({ t: now, ok });
+    s.lastAttemptAt = now;
+    s.lastOutcome = ok ? 'ok' : 'fail';
+  }
+
+  /**
+   * 探活候选（t000074）：上次尝试失败、此后一直没人再试它、冷却已过、且健康分比链首差的那一家。
+   * 为什么要有：旧口径下一家失败过就永远排在「从没试过」的家之后 ⇒ 永远轮不到它 ⇒ 永久出局。
+   * 探活给它一次插队机会：探成即恢复（窗口重置，回到与链首同分的并列区间，按硬编码序竞争）。
+   */
+  function pickProbe(ordered, now) {
+    if (ordered.length < 2) return null;
+    const best = healthScore(ordered[0].id, now);
+    let cand = null;
+    for (const p of ordered) {
+      if (authFailed.has(p.id)) continue;                 // 凭据失效不探（重试无意义）
+      const s = statOf(p.id);
+      if (s.lastOutcome !== 'fail') continue;             // 上次成功、或从没试过的，不用探
+      if (!s.lastAttemptAt) continue;
+      if (now - s.lastAttemptAt < cooldownMs) continue;   // 冷却中（别每请求都插队）
+      if (healthScore(p.id, now) >= best) continue;        // 不比链首差就不必插队
+      if (!cand || s.lastAttemptAt < statOf(cand.id).lastAttemptAt) cand = p; // 最久没试的先探
+    }
+    return cand;
   }
 
   /** 失败分类：凭据失效（短路）/ 限流（计数跳过）/ 其他（继续试） */
@@ -212,11 +301,22 @@ function createFailoverModel(providers, opts = {}) {
     async interpret(text, ctx) {
       let lastErr;
       const failures = [];
+      const now = Date.now();
       // t000047：按健康度动态排序——稳定家优先，不稳定家后置。
       // 为什么不能只靠硬编码序：上游限流/凭据失效会变（本次实测 laguna 与 deepseek-flash 当场全 429），
-      //   硬编码序无法反映「此刻谁好使」。健康分 = 成功数 - 失败数（auth 失效直接出局不再参与）。
+      //   硬编码序无法反映「此刻谁好使」。
+      // t000074：健康分口径由「全量累计 ok-fail」改为「**时间窗内成功率**」——旧口径下一家失败过就
+      //   永远排在「从没试过」的家之后 ⇒ 永远轮不到它（现网：cloudflare 被钉死 8 天，p50 1.0s→3.0s）。
       // 健康度数据不足时（都没数据）所有家同分 ⇒ 保持硬编码序（stable sort 天然如此）⇒ 行为与旧版一致。
-      const ordered = [...providers].sort((a, b) => healthScore(b.id) - healthScore(a.id));
+      const ordered = [...providers].sort((a, b) => healthScore(b.id, now) - healthScore(a.id, now));
+      // 探活（t000074）：被降权且冷却期满的家插队试一次——降权的家有回来的路。
+      const probe = pickProbe(ordered, now);
+      if (probe) {
+        const idx = ordered.indexOf(probe);
+        ordered.splice(idx, 1);
+        ordered.unshift(probe);
+        console.error(`[voyage-ingress] 模型 ${probe.id} 闲置超冷却期，插队探活一次（健康分 ${healthScore(probe.id, now).toFixed(2)}）`);
+      }
       for (const p of ordered) {
         // 凭据失效 → 该家已挂，后续请求直接跳过（重试无意义，白等一轮）
         if (authFailed.has(p.id)) {
@@ -242,6 +342,7 @@ function createFailoverModel(providers, opts = {}) {
               st.fail += 1;
               st.lastReason = 'content';
               st.lastError = `unparseable_content:${parsed.reason}`;
+              recordAttempt(p.id, false, now);
               failures.push({ provider: p.id, reason: 'content', message: `内容不可解析（${parsed.reason}）` });
               console.error(`[voyage-ingress] 模型 ${p.id} 返回内容不可解析（${parsed.reason}），切换下一家`);
               continue;
@@ -251,6 +352,12 @@ function createFailoverModel(providers, opts = {}) {
           const s = statOf(p.id);
           s.ok += 1;
           s.lastReason = null;
+          // t000074：探活成功＝这家确实可用 ⇒ 窗口重置（旧的失败不再拖后腿，回到与链首同分的并列区间）
+          if (probe && probe.id === p.id) {
+            s.attempts.length = 0;
+            console.error(`[voyage-ingress] 模型 ${p.id} 探活成功，恢复参与排序`);
+          }
+          recordAttempt(p.id, true, now);
           // 逐家失败明细随结果上抛（供归因）；结果可能是字符串等原始值 → 不可挂属性。
           if (failures.length && r && typeof r === 'object') r.__failoverFailures = failures;
           return r;
@@ -262,6 +369,7 @@ function createFailoverModel(providers, opts = {}) {
           s.fail += 1;
           s.lastReason = c.reason;
           s.lastError = e && e.message ? String(e.message).slice(0, 120) : null;
+          recordAttempt(p.id, false, now);
           if (c.kind === 'auth') {
             // 凭据失效：重试同一家的其余动作无意义，且会拖慢整链 → 标记该家挂掉，后续请求不再试它
             authFailed.add(p.id);
@@ -285,11 +393,15 @@ function createFailoverModel(providers, opts = {}) {
     /**
      * 供应商健康度快照（t000045 ④）：每家成功/失败计数、最近失败原因、当前是否被跳过。
      * 巡检据此**平时**就能看出哪家在限流/凭据失效，不必等降级发生才知道。
-     * 形状：{ [providerId]: { ok, fail, lastReason, lastError, disabled, rateLimitCount } }
+     * 形状：{ [providerId]: { ok, fail, lastReason, lastError, disabled, rateLimitCount, score, lastOutcome } }
+     * t000074：加 score（当前排序用的健康分＝时间窗内成功率）与 lastOutcome（上次结果）——
+     *   「为什么这家没被选中」从猜测变成可读数（score 低＝降权；lastOutcome=fail 且 score 低＝待探活）。
      */
     health() {
       const out = {};
+      const now = Date.now();
       for (const [id, s] of stats.entries()) {
+        const sc = healthScore(id, now);
         out[id] = {
           ok: s.ok,
           fail: s.fail,
@@ -297,6 +409,8 @@ function createFailoverModel(providers, opts = {}) {
           lastError: s.lastError,
           disabled: authFailed.has(id),
           rateLimitCount: rateLimitCount.get(id) || 0,
+          score: Number.isFinite(sc) ? Number(sc.toFixed(3)) : null,
+          lastOutcome: s.lastOutcome,
         };
       }
       return out;

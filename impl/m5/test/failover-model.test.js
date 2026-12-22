@@ -217,3 +217,55 @@ test('FO-I7 端到端：failover 分类 → model-api → domain（t000045 全�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ── t000074（2026-12-22）：健康分口径修复的回归闸 ──────────────────────────────
+// 现网病灶：旧口径「健康分 = 全量累计 ok - fail」⇒ 一家失败过一次就永远排在「从没试过」的家之后
+// ⇒ 永远轮不到它 ⇒ 链首最快的 cloudflare 被一次偶发内容坏形态钉死 8 天（p50 1.0s→3.0s，
+// 入口 100% 流量压到 opendesign 单家）。下面三条用例锁住新口径的三条性质。
+
+const GOOD_JSON = JSON.stringify({ actionClass: 'read', capability: 'query_status', confidence: 0.9 });
+
+test('FO-I12 一次失败不得永久饿死链首：闲置冷却后探活即恢复（t000074）', async () => {
+  const order = [];
+  let flakyFails = 1;
+  const flaky = { id: 'flaky', interpret: async () => { order.push('flaky'); if (flakyFails > 0) { flakyFails -= 1; return '{not json'; } return GOOD_JSON; } };
+  const stable = { id: 'stable', interpret: async () => { order.push('stable'); return GOOD_JSON; } };
+  // revivalCooldownMs=0 ⇒ 下一请求即可探活（生产默认 10 分钟，行为同构）
+  const fo = createFailoverModel([flaky, stable], { revivalCooldownMs: 0 });
+
+  await fo.interpret('x', {});
+  assert.deepStrictEqual(order, ['flaky', 'stable'], '首轮：链首内容坏 ⇒ 换下一家');
+
+  order.length = 0;
+  await fo.interpret('x', {});
+  assert.ok(order.includes('flaky'), '被降权的家必须还有回来的路（旧口径下它永远不再被试）');
+  assert.strictEqual(order[0], 'flaky', '探活插队到最前');
+
+  const h = fo.health();
+  assert.strictEqual(h.flaky.lastOutcome, 'ok', '探活成功后结果转为 ok');
+  assert.ok(h.flaky.score >= 0.5, `探活成功后健康分回到中性以上（实际 ${h.flaky.score}）`);
+});
+
+test('FO-I13 冷却期内不插队（避免每请求都去探一次坏家）（t000074）', async () => {
+  const order = [];
+  const flaky = { id: 'flaky', interpret: async () => { order.push('flaky'); return '{not json'; } };
+  const stable = { id: 'stable', interpret: async () => { order.push('stable'); return GOOD_JSON; } };
+  const fo = createFailoverModel([flaky, stable], { revivalCooldownMs: 10 * 60 * 1000 });
+
+  await fo.interpret('x', {});
+  assert.deepStrictEqual(order, ['flaky', 'stable']);
+  order.length = 0;
+  await fo.interpret('x', {});
+  assert.deepStrictEqual(order, ['stable'], '冷却期内不得插队探活（否则每请求都白打一次坏家）');
+});
+
+test('FO-I14 时间窗外的失败自动出窗：健康分不被历史永久钉死（t000074）', async () => {
+  const flaky = { id: 'flaky', interpret: async () => '{not json' };
+  const stable = { id: 'stable', interpret: async () => GOOD_JSON };
+  const fo = createFailoverModel([flaky, stable], { healthWindowMs: 1, revivalCooldownMs: 10 * 60 * 1000 });
+
+  await fo.interpret('x', {});
+  assert.strictEqual(fo.health().flaky.score, 0, '刚失败时健康分为 0（被降权）');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(fo.health().flaky.score, 0.5, '窗口外的失败出窗 ⇒ 回到中性（不再永久钉死）');
+});

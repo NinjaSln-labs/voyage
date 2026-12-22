@@ -25,9 +25,12 @@ test('JM-I1 入口链：已实测支持且已开启 json_object 的家', () => {
     const list = buildProviderList();
     const byId = Object.fromEntries(list.map((p) => [p.id, p]));
     // 开启的（实测 json_object 200）
-    for (const id of ['cloudflare', 'cloudflare-70b', 'sensenova', 'modelscope', 'modelscope-qwen']) {
+    // ★t000074（2026-12-22）：cloudflare-70b **不开** json_object——两次独立实测 json_object 仅 2/6
+    //   （invalid_action_class），而 prompt_only 6/6 解析 6/6 分类正确 ⇒ 协议级约束对 70b 是负收益。
+    for (const id of ['cloudflare', 'sensenova', 'modelscope', 'modelscope-qwen']) {
       assert.ok(byId[id], `${id} 应在入口链`);
     }
+    assert.ok(byId['cloudflare-70b'], 'cloudflare-70b 应在入口链（3.1-8b 的同家兜底）');
     for (const m of OPENROUTER_FREE_MODELS) {
       assert.ok(byId[m.id], `${m.id} 应在入口链（OpenRouter 免费池）`);
     }
@@ -84,6 +87,9 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
       ...Object.fromEntries(OPENDESIGN_MODELS.map((m) => [m.id, m.model])),
       modelscope: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
       'modelscope-qwen': 'Qwen/Qwen3.8-27B',
+      // cloudflare 两槽同 host 同 key，只能靠 model 区分（t000074：70b 已关 json_object）
+      cloudflare: '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
+      'cloudflare-70b': '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     };
     const bodyOf = (id) => {
       if (MODEL_OF[id]) {
@@ -93,11 +99,11 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
       const hit = bodies.find((b) => b.url.includes(HOST[id]));
       return hit ? hit.body : null;
     };
-    const EXPECT_ENABLED = ['cloudflare', 'cloudflare-70b', 'sensenova', 'modelscope', 'modelscope-qwen',
+    const EXPECT_ENABLED = ['cloudflare', 'sensenova', 'modelscope', 'modelscope-qwen',
       ...OPENROUTER_FREE_MODELS.map((m) => m.id),
       ...(COARENA_ENABLED ? Object.keys(COARENA_FREE_MODELS) : [])];
     const EXPECT_ENABLED_OD = OPENDESIGN_MODELS.map((m) => m.id);
-    const EXPECT_DISABLED = ['agens'];
+    const EXPECT_DISABLED = ['agens', 'cloudflare-70b'];
     for (const id of EXPECT_ENABLED.concat(EXPECT_ENABLED_OD)) {
       const b = bodyOf(id);
       assert.ok(b, `${id} 应发出过请求`);

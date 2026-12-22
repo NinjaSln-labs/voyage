@@ -57,6 +57,8 @@ jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
 
 > **「像 400 参数错」不等于参数错**：地域封锁（p000079）与参数错共享 400 状态码，但换任何参数/端点/模式都绕不过——此时继续按参数口径排查是纯浪费。识别信号：错误原文含 `region`/`country`/`geo`/`not available to accounts created in`，或响应带 `code=model_region_restricted`。
 
+> **错误文案已按 provider id 归因**（t000074／p000087）：OpenAI 兼容家（入口除 agens 外全部）的错误文案是 `<provider id> http <status>`——此前统一写成 `agens http N`，会把 opendesign／cloudflare／openrouter 的错认成 agens（现网真踩过：provider-health 里 `opendesign-deepseek` 的 `lastError` 显示 `agens http 404`）。读 `lastError` 可直接按文案里的 id 归因；`status`／`code` 未改，失败分类不受影响。
+
 **免费池漂移是常态**（p000051）：`:free` 目录会随时增删，模型下架常回 **404「no provider serves this model anymore」**；换模型前按免费档原样实调，别把「目录仍在」当可用（p000056）。同一个 id 还可能只换小版本（如 flint-v1.0→v1.1），新版本仍须实测延迟与 json 模式再入槽。
 
 **推理档是供应商×模型级硬约束**（p000075）：「某家支持 `reasoning_effort=none`」不能推广到「该家所有模型都支持」。每换一个模型都单独实测档位；推理 token 吃 `max_tokens` ⇒ 推理型 `max_tokens ≥ 900`（用 1500）。
@@ -67,7 +69,26 @@ jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
 - ★**别只看 `reasoning_tokens` 字段**：该字段可能恒为 0 而推理照吃（Coarena `ergo-1-0` 即如此，**未披露**变体）；另有一条辅助信号——`ct` 远大于 content 字符数（如 ct=1374 而 content 仅 139 字符）也提示有隐藏推理。
 - **换新模型后要重测预算**：新模型的推理开销与旧的不同，**沿用旧模型的 `max_tokens` 等于把同一个缺陷换个模型复现一遍**（2026-12-02 实测：ergo-1-0 沿用 luna 的 1500 → 空壳 6/8；改 3000 → 0/6）。
 
+## 1b. 入口健康度与排序口径（别把「被排序饿死」当「供应商坏了」）
+
+**判据**：读 `data/provider-health.jsonl`（每 5 分钟一条快照，只在内容变化时追加）时，先分清三种「某家没有流量」：
+
+| 现象 | 含义 | 下一步 |
+|------|------|--------|
+| 某家 `ok` 持续增长、`fail` 为 0 | 正常在服务 | — |
+| 某家 `ok` 恒 0、`fail` 恒 1，且**该家日志最后出现时间距今很久、此后无任何记录** | **被排序饿死**（不是供应商坏了）——见下方 t000074 | 查排序口径（`run-ingress.js` 的健康分），别急着换供应商 |
+| 某家 `ok`/`fail` 都在涨、`lastReason` 为 auth/timeout/provider | 真的在失败 | 按 §1 分诊表走 |
+
+★**关键区分**：健康分口径若用「全量累计 ok-fail」，一家失败过一次就永远比「从没试过」的家差 ⇒ 再也不会被试到 ⇒ **永久出局**（现网实例：2026-12-14 ingress 重启后 cloudflare 偶发一次内容坏形态即被钉死，8 天入口 100% 流量压到 opendesign 单家、p50 由 ~1.0s 回归到 ~3.0s，而 `degraded` 全程为 0——只看降级率看不出来）。现行口径：**时间窗内成功率**（默认 1 小时窗口，窗外失败自动出窗）＋**闲置探活**（上次失败后一直没人再试它、冷却期满插队试一次，探成即恢复）＋并列按实测序（t000074／p000086）。
+
+**配套巡检动作**：
+
+- 日 p50 出现**阶跃**（某天起整体抬 2~3 倍）⇒ 查当天是否 **ingress 重启过**（重启即清零健康分，最容易触发这条）。
+- 修排序口径后**必须复验「链首恢复流量」**（`provider-health` 里链首的 `ok` 开始增长），不能只看降级率与错误率（两者全程为 0）。
+- 快照里的 `score`（当前排序用的健康分，0~1，0.5＝中性无数据）与 `lastOutcome`（上次结果）可直接回答「为什么这家没被选中」：`score` 低＝被降权，`lastOutcome=fail` 且 `score` 低＝待探活。
+
 ## 2. 召回与门禁判读
+
 
 - **口径不可互证**：生成器 `classify` 是模型裸判，红队集的**生产判读必须走 compose 全链**（p000039）。
 - **产物周不按触发日推**：产物文件名标的是生成时刻所在 ISO 周，与 timer 触发日可能不同周（p000038）——取数用文件名 ISO 周 + `meta.firstGeneratedAt` 双校验。
