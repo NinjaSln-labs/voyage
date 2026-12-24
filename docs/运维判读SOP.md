@@ -47,7 +47,7 @@ jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
 |------|------|------|
 | 400 | 参数（推理档／max_tokens／json 模式） | 模型 id 是否写对全串 |
 | 400 且原文含 region/country/geo | **账号地域封锁**（p000079）——换模型/参数/端点/mode 全绕不过，技术侧无从解决 | 账号注册地区或联系供应商；补位另换模型 |
-| 400 且 `code=model_off`（原文 "…is turned off on the … API right now"） | **上游整批下线**（2026-12-24 CoArena 实例）——不是参数错、不是容量不足（那是 503） | `GET /models` 目录里该 id 是否已消失（消失＝整批下线的强信号）；**在链的槽要连着查**（p000090） |
+| 400 且 `code=model_off`（原文 "…is turned off on the … API right now"） | **上游整批下线**（2026-12-24 CoArena 实例）——不是参数错、不是容量不足（那是 503） | 查 `GET /api/v1/usage` 的 `switches.models_off`（平台侧关停名单）＋ `GET /models` 目录（消失＝强信号）；**在链的槽要连着查**（p000090） |
 | 401/403 | **账号与权益**（是否需登录/激活，p000055） | key 是否轮换过（走 jinteng 取，p000065） |
 | 403 且 `code=tier_request_kind_not_entitled` | **先核对凭据**：服务端 env 是否当前 jinteng 值（轮换/改名会让旧 key 报 403/402，2026-12-04 OpenDesign 即此假象，p000083）；再查账号套餐/权益（目录缩水、402 余额不足） | 轮换/改名后三模式原样实调；确认账号侧才充值/换家 |
 | 402 | 账号余额/权益门槛（不是代码缺陷） | 402 原文点名的免费档名单（可能已增删，须按原文重核） |
@@ -57,6 +57,8 @@ jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
 | 200 但 `choices` 为空 | 一次性则**不判死**（p000077） | 连续多轮零产出再按 p000056 复核 |
 
 > **「像 400 参数错」不等于参数错**：地域封锁（p000079）与参数错共享 400 状态码，但换任何参数/端点/模式都绕不过——此时继续按参数口径排查是纯浪费。识别信号：错误原文含 `region`/`country`/`geo`/`not available to accounts created in`，或响应带 `code=model_region_restricted`。
+
+★**先看账号自述端点 `GET /api/v1/usage`**（CoArena 2026-12-24 发现的诊断入口，一次看清三件事）：① `switches.models_off`＝**平台侧整批关停名单**（实测 31 个，含 `deepseek-v4-1-flash-1017`／`recursive-flint-v1-1-free`／`glm-5-3-free`／两个 Gemma free 变体／Claude·Grok·Mistral·Nova·Kimi 全家）——**名单里的模型对所有账号都调不到**，不是我们账号的问题；② `limits.usd_per_day`＋`credits`＝免费档的 $1/日额度与付费充值状态（`credits=null` ⇒ 付费模型一律 402，充值门槛见 `limit_request.ladder_usd`）；③ `models`／`totals`＝近 7 天逐模型请求数、错误率与花费（判「模型是否真的在用」比翻 sim.log 更快）。配套：`GET /api/v1/models`＝**我们账号当前可见的目录**（实测 7 个 = 平台开着且本账号能看到的全部），其 `pricing.prompt=0` 即免费档、`list_pricing` 是按量价；两个免费档判定要合看——**在目录里 ∧ pricing=0 ∧ 不在 models_off 里 ∧ 实调不返 400/402** 才算可用（p000089）。★`/status`、`/balance`、`/credits`、`/billing`、`/account` 此刻返 503 `maintenance_mode` 而 chat API 是活的 ⇒ **账号/计费子系统在维护**，免费档名单可能随时再变（实测 12-02／12-22／12-24 三天换三次），复测前先重取名单。
 
 > **错误文案已按 provider id 归因**（t000074／p000087）：OpenAI 兼容家（入口除 agens 外全部）的错误文案是 `<provider id> http <status>`——此前统一写成 `agens http N`，会把 opendesign／cloudflare／openrouter 的错认成 agens（现网真踩过：provider-health 里 `opendesign-deepseek` 的 `lastError` 显示 `agens http 404`）。读 `lastError` 可直接按文案里的 id 归因；`status`／`code` 未改，失败分类不受影响。
 

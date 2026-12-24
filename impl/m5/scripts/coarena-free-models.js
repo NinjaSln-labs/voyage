@@ -19,12 +19,23 @@
 //   ④ 另注：`/api/v1/status` 端点此刻返 503 `maintenance_mode`（响应头 x-coarena-maintenance: active、
 //      retry-after 300），但 chat API 是活的（无 key 直调返 401、鉴权通过后返 402/400 原文）——
 //      **不是 12-11 那种全 API 维护**（那时 chat 也返 maintenance_mode），别混为一谈。
+//   ⑤ 平台侧关停名单（`GET /api/v1/usage` 的 `switches.models_off`，实测 31 个）：除三个原免费档外，
+//      `google-gemma-4-26b-a4b-it-free`／`google-gemma-4-31b-it-free`／`gemini-3-8-flash`／
+//      `glm-5-3-flash`／`minimax-m3-1-flash`／`kimi-k3`／`ergo-1-0` 与 Claude·Grok·Mistral·Nova·Qwen·MiMo
+//      全家**都在关停名单里** ⇒ 那不是「我们账号不能用」，是**平台侧整批下线**，对所有账号一致。
+//      账号自述端点同时给出：`can_call=true`、`api_on=true`、`limits.usd_per_day=1`（免费档 $1/日额度）、
+//      `credits=null`（无付费充值 ⇒ 付费模型一律 402，充值门槛见 `limit_request.ladder_usd` 最低 $5）。
+//      ⇒ **复测前先取这两个端点**（`/api/v1/usage` ＋ `/api/v1/models`），再按 402 原文点名逐个实调。
 //
 // ⇒ 处置：六处活动调用点（入口/团队集/红队/评测×2/回放）统一摘除（`COARENA_ENABLED=false`），
 //   **真源与凭据 VOYAGE_COARENA 保留、不删**；活动清单清空（没有可调用的免费档模型）。
 //   恢复条件：402 名单里出现一个对本账号**既不 model_off、也不地域封锁**的模型，
 //   且按 p000056 三模式＋p000075 推理档实调通过 ⇒ 移入 `COARENA_FREE_MODELS`、
 //   同步名单快照与防漂移闸、把开关改回 true、部署本文件并重启 ingress。
+//   ★复测前先取账号自述：`GET /api/v1/usage`（`switches.models_off` 平台关停名单 31 个、
+//   `limits.usd_per_day=1`、`credits=null`、逐模型 7 天统计）＋ `GET /api/v1/models`（本账号可见目录，
+//   实测 7 个：`pricing.prompt=0` 的 4 个是免费档 GPT-6 系、3 个 Astra 付费）——
+//   免费档判定要合看：**在目录里 ∧ pricing=0 ∧ 不在 models_off 里 ∧ 实调不返 400/402**。
 //
 // ★2026-12-22 免费档名单（已作废，留档以便对照漂移节奏）：
 //   "Recursive Flint v1.1 Free, GLM 5.3 Free, DeepSeek V4.1 Flash 1017,
