@@ -7,7 +7,6 @@ const path = require('node:path');
 const IMPL_ROOT = '/opt/voyage/impl';
 const { compose } = require(`${IMPL_ROOT}/m5/src/compose.js`);
 const { createAgensAdapter } = require(`${IMPL_ROOT}/m5/src/model/agens-adapter.js`);
-const { COARENA_BASE_URL, COARENA_PRIMARY, COARENA_ENABLED } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_PRIMARY } = require('./openrouter-free-models.js');
 const { OPENDESIGN_BASE_URL, OPENDESIGN_PRIMARY } = require('./opendesign-models.js');
 const DATA = process.env.VOYAGE_DATA_DIR || '/opt/voyage/data';
@@ -53,9 +52,9 @@ function buildProviderList() {
   // 免费端点强制推理 ⇒ 不下发 reasoning_effort（否则 400）；maxTokens 取真源 3000（1500 长提示词空壳，p000078）。
   if (process.env.VOYAGO_OPENROUTER) list.push(openaiCompat('openrouter', OPENROUTER_BASE_URL, process.env.VOYAGO_OPENROUTER, OPENROUTER_PRIMARY.model, t, OPENROUTER_PRIMARY.maxTokens, OPENROUTER_PRIMARY.reasoningEffort ? { reasoning_effort: OPENROUTER_PRIMARY.reasoningEffort } : null));
   // 只放一条：126 条门禁样本若轮转到多个模型，会在十几秒内打满 10 rpm/account。
-  // 2026-12-02：主模型换 ergo-1-0（gpt-6-luna 对本账号地域封锁 400，p000079）；
-  // maxTokens 取单一真源（3000，ergo 有未披露推理 token，1500 会吃满返空 content，p000078 同族）。
-  if (COARENA_ENABLED && process.env.VOYAGE_COARENA) list.push(openaiCompat('coarena', COARENA_BASE_URL, process.env.VOYAGE_COARENA, COARENA_PRIMARY.model, t, COARENA_PRIMARY.maxTokens, COARENA_PRIMARY.reasoningEffort ? { reasoning_effort: COARENA_PRIMARY.reasoningEffort } : null));
+  // ★2026-12-24 Coarena 已**运行面清理**（本槽整体移除）：上游整批关停免费档模型
+  //   （400 code=model_off，目录已移除），402 名单只剩对本账号（HK）地域封锁的 GPT-6 全家
+  //   ⇒ 本账号可用免费档为空。恢复条件与步骤见 impl/m5/scripts/coarena-free-models.js 与 t000077。
   return list;
 }
 

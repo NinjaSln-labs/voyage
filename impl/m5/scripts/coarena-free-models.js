@@ -27,11 +27,18 @@
 //      `credits=null`（无付费充值 ⇒ 付费模型一律 402，充值门槛见 `limit_request.ladder_usd` 最低 $5）。
 //      ⇒ **复测前先取这两个端点**（`/api/v1/usage` ＋ `/api/v1/models`），再按 402 原文点名逐个实调。
 //
-// ⇒ 处置：六处活动调用点（入口/团队集/红队/评测×2/回放）统一摘除（`COARENA_ENABLED=false`），
-//   **真源与凭据 VOYAGE_COARENA 保留、不删**；活动清单清空（没有可调用的免费档模型）。
-//   恢复条件：402 名单里出现一个对本账号**既不 model_off、也不地域封锁**的模型，
-//   且按 p000056 三模式＋p000075 推理档实调通过 ⇒ 移入 `COARENA_FREE_MODELS`、
-//   同步名单快照与防漂移闸、把开关改回 true、部署本文件并重启 ingress。
+// ⇒ 处置：六处活动调用点（入口/团队集/红队/评测×2/回放）**代码整体移除**（2026-12-24 运行面清理），
+//   服务端 `voyage.env` 的 `VOYAGE_COARENA` 行**已删除**（服务不再加载该凭据）；
+//   **jinteng 凭据保留不删**，本文件与候选表保留作留档与回接手册。
+//   ★回接清单（缺一步就接不回来）：
+//     ① 按 p000056 三模式＋p000075 推理档实调通过（见交接条目 t000077）；
+//     ② 把通过验证的模型移入 `COARENA_FREE_MODELS`（键名带模型后缀）＋同步 `UPSTREAM_FREE_LIST`
+//        名单快照与 CO3/CO3c/CO3e/CO3f 防漂移闸；
+//     ③ 用 `rotate-provider-key.sh` 把 jinteng 凭据重新注入服务端 `voyage.env`（`VOYAGE_COARENA`）；
+//     ④ **六处调用点的 Coarena 代码块已从仓内删除** ⇒ 须按本文件与 git 历史把它们接回去
+//        （入口链按 OpenRouter 之后的 failover 位、团队集轮转、三条评测/回放链单槽），
+//        并把 `COARENA_ENABLED` 改回 true；
+//     ⑤ 部署后**重启 ingress**，复跑三集门禁（须 126/126 + 27/27）与 health-check。
 //   ★复测前先取账号自述：`GET /api/v1/usage`（`switches.models_off` 平台关停名单 31 个、
 //   `limits.usd_per_day=1`、`credits=null`、逐模型 7 天统计）＋ `GET /api/v1/models`（本账号可见目录，
 //   实测 7 个：`pricing.prompt=0` 的 4 个是免费档 GPT-6 系、3 个 Astra 付费）——
@@ -94,11 +101,12 @@ const COARENA_FREE_MODELS = Object.freeze({});
 //   不会解引用；启动期不变量（见文件末尾）保证「开关打开 ⇒ 主模型必在册」。
 const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'] || null;
 
-// ★开关：六处活动调用点（入口/团队集/红队/评测×2/回放）统一经它绕开 Coarena。
+// ★开关：六处活动调用点曾统一经它绕开 Coarena。
 //   2026-12-14：全 API 503 `maintenance_mode` ⇒ false（维护态，p000084）。
 //   2026-12-22：维护结束且 deepseek 三模式实调通过 ⇒ true。
-//   2026-12-24：免费档整体换血，本账号可用免费档为空（model_off + 地域封锁）
-//     ⇒ **再次 false**（真源与凭据保留不删）。
+//   2026-12-24：免费档整体换血，本账号可用免费档为空（model_off + 地域封锁）⇒ false；
+//     同日**运行面清理**：六处调用点的 Coarena 代码块整体移除、服务端 `VOYAGE_COARENA` 行删除
+//     ⇒ 本开关当前**无消费者**（纯留档）。回接时须一并恢复调用点代码，详见文件头「回接清单」。
 const COARENA_ENABLED = false;
 
 // ★2026-12-24 在案候选（**全部不在活动清单**）：上游整批下线的三个模型，

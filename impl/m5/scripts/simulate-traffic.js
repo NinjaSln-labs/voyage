@@ -12,7 +12,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const { readChatResponse, readContentArray } = require('./chat-response.js');
-const { COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_ENABLED } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
 const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
@@ -413,22 +412,9 @@ function buildProviders() {
 
   // opencode 已移除（2026-10-13）：zen 免费档门控收紧，space-bunny-free 也 403 FreeTierError；恢复条件见 run-ingress.js
 
-  if (COARENA_ENABLED && process.env.VOYAGE_COARENA) {
-    list.push({
-      id: 'coarena',
-      ep: COARENA_BASE_URL,
-      key: process.env.VOYAGE_COARENA,
-      // 免费档仅这 2 个模型可调用（其余 402，原文点名）；maxTokens 取单一真源（3000，
-      // ergo-1-0 有未披露推理 token，1500 会吃满返回空 content——p000078 同族）。
-      // ★2026-12-02（p000079）：gpt-6-luna 与 gemini-3-8-flash 对本账号恒 400 model_region_restricted
-      //   （账号侧地域限制）⇒ 已摘除，换 ergo-1-0 补位（推理档全档可用且 reasoning_tokens=0 ⇒ 不下发）。
-      models: Object.values(COARENA_FREE_MODELS).map((m) => ({
-        model: m.model,
-        maxTokens: m.maxTokens,
-        params: m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : {},
-      })),
-    });
-  }
+  // ★2026-12-24 Coarena 已**运行面清理**（本块整体移除）：上游整批关停免费档模型
+  //   （400 code=model_off，目录已移除），402 名单只剩对本账号（HK）地域封锁的 GPT-6 全家
+  //   ⇒ 本账号可用免费档为空。恢复条件与步骤见 impl/m5/scripts/coarena-free-models.js 与 t000077。
 
   if (process.env.VOYAGO_MODELSCOPE) {
     list.push({

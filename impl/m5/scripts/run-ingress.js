@@ -19,7 +19,6 @@ const { createWebAuthnVerifier } = require('../src/auth/webauthn-verifier.js');
 const { createHttpIngress } = require('../src/server/http-ingress.js');
 const { createMtlsTerminator } = require('../src/server/mtls-terminator.js');
 const { parseStructured } = require('../src/model/model-api.js');
-const { COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_ENABLED } = require('./coarena-free-models.js');
 const { OPENROUTER_BASE_URL, OPENROUTER_FREE_MODELS } = require('./openrouter-free-models.js');
 const { OPENDESIGN_BASE_URL, OPENDESIGN_MODELS } = require('./opendesign-models.js');
 
@@ -144,17 +143,10 @@ function buildProviderList() {
       list.push(openaiCompat(m.id, OPENDESIGN_BASE_URL, process.env.VOYAGE_OPENDESIGN, m.model, timeoutMs, m.maxTokens, null, 'json_object'));
     }
   }
-  if (COARENA_ENABLED && process.env.VOYAGE_COARENA) {
-    // 2026-11-17 新增：免费账号仅 4 个模型可调用（其余 402），实测入口 json_object 分类正确。
-    // p50 与 openrouter 同档（deepseek ~0.7-1.1s、ergo ~1.5s），但限流很紧
-    // （$1/日、10 rpm/account、并发 2）⇒ 放 OpenRouter 之后作 failover，不抢主流量。
-    // ★2026-12-02（p000079）：gpt-6-luna 与 gemini-3-8-flash 对本账号恒 400 model_region_restricted
-    //   （账号侧地域限制，参数/端点均绕不过）⇒ 已从免费档清单摘除，换 ergo-1-0 补位。
-    //   ergo 推理档 null/low/medium/high 实测全 200 且 reasoning_tokens=0 ⇒ 不下发 reasoning_effort。
-    for (const [id, m] of Object.entries(COARENA_FREE_MODELS)) {
-      list.push(openaiCompat(id, COARENA_BASE_URL, process.env.VOYAGE_COARENA, m.model, timeoutMs, m.maxTokens, m.reasoningEffort ? { reasoning_effort: m.reasoningEffort } : null, 'json_object'));
-    }
-  }
+  // ★2026-12-24 Coarena 已**运行面清理**（本块整体移除）：上游整批关停免费档模型
+  //   （400 code=model_off，且已从 /models 目录移除），402 名单只剩对本账号（HK）地域封锁的
+  //   GPT-6 全家 ⇒ 本账号可用免费档为空。恢复条件与步骤见 impl/m5/scripts/coarena-free-models.js
+  //   与交接条目 t000077（先按 p000056 三模式＋p000075 推理档实调通过，再移入活动清单）。
   if (process.env.VOYAGO_SENSENOVA) {
     // 入口改用 sensenova-6.8-flash-lite（实测 JSON 5/5、p50 2.5s）；deepseek-flash 实测 5/5 全 429 → 出入口。
     // reasoning_effort=none 关闭推理（实测 reasoning_tokens=0），maxTokens 900 足够 JSON 输出

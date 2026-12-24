@@ -154,36 +154,37 @@ test('CO5 推理预算：maxTokens 须 ≥2500（ergo-1-0 有未披露推理 tok
   }
 });
 
-test('CO6 调用点不得把 Coarena 的 maxTokens 压回硬编码小值（单一真源为准）', () => {
+test('CO6 运行面已清理：活动脚本不得再引用 Coarena 端点/环境变量/真源（2026-12-24）', () => {
+  // ★2026-12-24：上游整批关停免费档模型（400 code=model_off，目录已移除），402 名单只剩对本账号
+  //   （HK）地域封锁的 GPT-6 全家 ⇒ 本账号可用免费档为空 ⇒ 六处调用点的 Coarena 代码整体移除。
+  //   本闸从「六处调用点须接真源」**反转**为「一处也不许再接」——防止有人顺手把死槽挂回链。
   const fs = require('node:fs');
   const path = require('node:path');
   const SCRIPT_DIR = path.join(__dirname, '../scripts');
   const files = fs.readdirSync(SCRIPT_DIR).filter((f) => f.endsWith('.js'));
   const sources = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(SCRIPT_DIR, f), 'utf8')]));
-  const consumers = files.filter((f) => f !== 'coarena-free-models.js' && sources[f].includes('COARENA_'));
-  assert.ok(consumers.length >= 6, '入口/团队集/红队/评测/回放链均应接入 Coarena 真源');
-  // 两种压值形态都要挡住：① 硬编码字面量（maxTokens: 1500）；② 绕过真源直接写小常量
-  //   （如 COARENA_PRIMARY.model 后面跟 , t, 1500 这类位置参数）。
-  const offenders = consumers.filter((f) => sources[f]
-    .split('\n')
-    .filter((l) => l.includes('COARENA_'))
-    .some((l) => /maxTokens:\s*(?:1500|2000)\b/.test(l)
-      || /(?:COARENA_PRIMARY\.model|COARENA_FREE_MODELS)\b[^\n]*?,\s*(?:t|timeoutMs)\s*,\s*(?:1500|2000)\b/.test(l)
-      || /\bmaxTokens:\s*(?:1500|2000)\b/.test(l)));
-  assert.deepStrictEqual(offenders, [], 'Coarena 调用点须沿用单一真源的 maxTokens（≥2500）');
+  const offenders = files.filter((f) => f !== 'coarena-free-models.js' && (
+    sources[f].includes("require('./coarena-free-models.js')")
+    || sources[f].includes('process.env.VOYAGE_COARENA')
+    || sources[f].includes('coarena.ai')
+    || /\bCOARENA_[A-Z_]+/.test(sources[f])
+  ));
+  assert.deepStrictEqual(offenders, [], 'Coarena 运行面已清理，活动脚本不得再引用其端点/环境变量/真源');
 });
 
-test('CO7 维护态开关（p000084）：全部调用点须经 COARENA_ENABLED 统一绕开', () => {
-  assert.strictEqual(typeof COARENA_ENABLED, 'boolean');
+test('CO7 恢复前置：凭据已从服务端 env 删除（回接须重新注入）', () => {
+  // 服务端 voyage.env 的 VOYAGE_COARENA 行已于 2026-12-24 删除（服务不再加载该凭据）；
+  // jinteng 凭据保留 ⇒ 回接时用 rotate-provider-key.sh 重新注入，再改清单与调用点。
   const fs = require('node:fs');
   const path = require('node:path');
   const SCRIPT_DIR = path.join(__dirname, '../scripts');
   const files = fs.readdirSync(SCRIPT_DIR).filter((f) => f.endsWith('.js'));
   const sources = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(SCRIPT_DIR, f), 'utf8')]));
-  const consumers = files.filter((f) => f !== 'coarena-free-models.js' && sources[f].includes('COARENA_'));
-  assert.ok(consumers.length >= 6, `入口/团队集/红队/评测/回放链均应接开关，当前 ${consumers.length}`);
-  const ungated = consumers.filter((f) => !/COARENA_ENABLED\s*&&\s*process\.env\.VOYAGE_COARENA/.test(sources[f]));
-  assert.deepStrictEqual(ungated, [], '调用点须用 COARENA_ENABLED && VOYAGE_COARENA 双条件，不得只判 key');
+  // 活动脚本不得再有读凭据的代码路径（凭据读回属「回接」动作，届时须一并恢复调用点）。
+  const readers = files.filter((f) => f !== 'coarena-free-models.js' && sources[f].includes('process.env.VOYAGE_COARENA'));
+  assert.deepStrictEqual(readers, [], '活动脚本不得再读 VOYAGE_COARENA（凭据已从服务端 env 删除）');
+  // 真源文件本身仍须保留（留档 + 候选表 + 启动期不变量）。
+  assert.ok(files.includes('coarena-free-models.js'), '真源须留档');
 });
 
 test('CO8 开关与清单须一致：开关打开 ⇒ 清单非空且主模型在册；关闭 ⇒ 主模型不得悬空', () => {

@@ -42,18 +42,30 @@ test('OpenDesign 调用点只读 jinteng 规范名 VOYAGE_OPENDESIGN', () => {
   assert.deepStrictEqual(nonCanonical, [], 'opendesign 调用点须读 jinteng 规范名 VOYAGE_OPENDESIGN');
 });
 
-test('Coarena 调用点只读规范名 VOYAGE_COARENA，且不出现旧名 VOYAGO_COARENA', () => {
+test('Coarena 已运行面清理（2026-12-24）：活动脚本不得再引用其端点/环境变量/真源', () => {
   const dir = path.join(__dirname, '../scripts');
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
   const sources = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
-  // 旧名不在 jinteng 凭据表中，写错只会在运行期 401/缺 Key 静默跳过。
-  const legacy = files.filter((f) => sources[f].includes('VOYAGO_COARENA'));
-  assert.deepStrictEqual(legacy, [], '旧名 VOYAGO_COARENA 不存在，须改读 VOYAGE_COARENA');
-  const consumers = files.filter((f) => f !== 'coarena-free-models.js'
-    && (sources[f].includes('COARENA_BASE_URL') || sources[f].includes('COARENA_FREE_MODELS')));
-  assert.ok(consumers.length >= 6, '入口/团队集/评测链均应接入 Coarena');
-  const nonCanonical = consumers.filter((f) => !sources[f].includes('process.env.VOYAGE_COARENA'));
-  assert.deepStrictEqual(nonCanonical, [], 'Coarena 调用点须读规范名 VOYAGE_COARENA');
+  // 2026-12-24：上游整批关停免费档模型（400 code=model_off，目录已移除），402 名单只剩对本账号
+  // （HK）地域封锁的 GPT-6 全家 ⇒ 本账号可用免费档为空 ⇒ 六处调用点的 Coarena 代码整体移除，
+  // 服务端 voyage.env 的 VOYAGE_COARENA 行亦已删除（服务不再加载该凭据）。
+  // 真源 coarena-free-models.js 保留作留档（不在 scripts 消费面之外被活动脚本引用）。
+  const offenders = files.filter((f) => f !== 'coarena-free-models.js' && (
+    sources[f].includes("require('./coarena-free-models.js')")
+    || sources[f].includes('process.env.VOYAGE_COARENA')
+    || sources[f].includes('coarena.ai')
+    || /\bCOARENA_[A-Z_]+/.test(sources[f])
+  ));
+  assert.deepStrictEqual(offenders, [], 'Coarena 已运行面清理，活动脚本不得再引用其端点/环境变量/真源');
+});
+
+test('Coarena 真源文件保留作留档，且不再被任何活动脚本 require', () => {
+  const dir = path.join(__dirname, '../scripts');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+  const sources = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
+  assert.ok(files.includes('coarena-free-models.js'), '真源须留档（恢复时按它回接，含失效形态与候选表）');
+  const importers = files.filter((f) => f !== 'coarena-free-models.js' && sources[f].includes("require('./coarena-free-models.js')"));
+  assert.deepStrictEqual(importers, [], '真源留档但不得被活动脚本 require（运行面已清理）');
 });
 
 test('APINEX 已移除：活动脚本不得再引用端点或环境变量', () => {

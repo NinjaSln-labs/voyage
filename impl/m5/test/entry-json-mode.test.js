@@ -34,17 +34,12 @@ test('JM-I1 入口链：已实测支持且已开启 json_object 的家', () => {
     for (const m of OPENROUTER_FREE_MODELS) {
       assert.ok(byId[m.id], `${m.id} 应在入口链（OpenRouter 免费池）`);
     }
-    // 2026-12-14 维护态（p000084）／2026-12-24 免费档为空（p000090）：开关关闭时入口链不得含
-    // Coarena（否则每次 failover 白打一次硬错误）。
-    if (COARENA_ENABLED) {
-      for (const id of Object.keys(COARENA_FREE_MODELS)) {
-        assert.ok(byId[id], `${id} 应在入口链（仅免费档 2 模型）`);
-      }
-    } else {
-      for (const id of Object.keys(COARENA_FREE_MODELS)) {
-        assert.ok(!byId[id], `${id} 维护态（p000084）不应在入口链`);
-      }
+    // 2026-12-24 运行面清理（p000090）：入口链不得含 Coarena（上游整批关停免费档模型，
+    // 本账号可用免费档为空 ⇒ 六处调用点代码整体移除）。断言不依赖开关——不留「翻开关即挂回」的口子。
+    for (const id of Object.keys(COARENA_FREE_MODELS)) {
+      assert.ok(!byId[id], `${id} 已运行面清理，不应在入口链`);
     }
+    assert.ok(!Object.keys(byId).some((id) => id.startsWith('coarena')), '入口链不得含任何 coarena 槽');
     for (const m of OPENDESIGN_MODELS) {
       assert.ok(byId[m.id], `${m.id} 应在入口链（2026-12-04 轮换 key 后恢复三模型）`);
     }
@@ -115,19 +110,8 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
       assert.ok(b, `${id} 应发出过请求`);
       assert.strictEqual(b.response_format, undefined, `${id} 不应带 json_object 约束`);
     }
-    if (COARENA_ENABLED) {
-      for (const [id, m] of Object.entries(COARENA_FREE_MODELS)) {
-        // 2026-12-02（p000079）：推理档为 null 的模型**不下发** reasoning_effort（省略即最优）；
-        // 有档位的模型须原样下发实测可用值。
-        if (m.reasoningEffort) {
-          assert.strictEqual(bodyOf(id).reasoning_effort, m.reasoningEffort, `${id} 应使用实测可用的 reasoning_effort`);
-        } else {
-          assert.strictEqual(bodyOf(id).reasoning_effort, undefined, `${id} 不应下发 reasoning_effort（null 表示不下发）`);
-        }
-      }
-    } else {
-      assert.ok(!bodies.some((b) => b.url.includes('coarena.ai')), '开关关闭（p000084／p000090）入口不应再向 coarena 发请求');
-    }
+    // 2026-12-24 运行面清理：入口不得再向 coarena 发任何请求（不依赖开关）。
+    assert.ok(!bodies.some((b) => b.url.includes('coarena.ai')), '运行面已清理，入口不应再向 coarena 发请求');
     for (const m of OPENROUTER_FREE_MODELS) {
       // 2026-12-04：免费端点强制推理，none 会被 400 拒；实测 low 可接受且显著降推理/延迟。
       assert.strictEqual(bodyOf(m.id).reasoning_effort, 'low', `${m.id} 应下发 reasoning_effort=low`);
