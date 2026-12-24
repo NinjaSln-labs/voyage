@@ -34,7 +34,8 @@ test('JM-I1 入口链：已实测支持且已开启 json_object 的家', () => {
     for (const m of OPENROUTER_FREE_MODELS) {
       assert.ok(byId[m.id], `${m.id} 应在入口链（OpenRouter 免费池）`);
     }
-    // 2026-12-14 维护态（p000084）：开关关闭时入口链不得含 Coarena（否则每次白打 503）。
+    // 2026-12-14 维护态（p000084）／2026-12-24 免费档为空（p000090）：开关关闭时入口链不得含
+    // Coarena（否则每次 failover 白打一次硬错误）。
     if (COARENA_ENABLED) {
       for (const id of Object.keys(COARENA_FREE_MODELS)) {
         assert.ok(byId[id], `${id} 应在入口链（仅免费档 2 模型）`);
@@ -125,7 +126,7 @@ test('JM-I1b 逐家开关：开了 json_object 的家请求体确实带约束，
         }
       }
     } else {
-      assert.ok(!bodies.some((b) => b.url.includes('coarena.ai')), '维护态（p000084）入口不应再向 coarena 发请求');
+      assert.ok(!bodies.some((b) => b.url.includes('coarena.ai')), '开关关闭（p000084／p000090）入口不应再向 coarena 发请求');
     }
     for (const m of OPENROUTER_FREE_MODELS) {
       // 2026-12-04：免费端点强制推理，none 会被 400 拒；实测 low 可接受且显著降推理/延迟。

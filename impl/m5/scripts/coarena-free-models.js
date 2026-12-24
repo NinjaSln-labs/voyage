@@ -1,26 +1,37 @@
-// Coarena 免费档模型单一真源（2026-12-22 实测修订）。
+// Coarena 免费档模型单一真源（2026-12-24 免费档整体换血修订）。
 //
-// 免费账号只开放以下若干模型，其余模型一律 402，原文点名。
-// ★2026-12-22 免费档名单已变（取自当日 402 响应体原文）：
-//   "Free accounts can use Recursive Flint v1.1 Free, GLM 5.3 Free, DeepSeek V4.1 Flash 1017,
+// 免费账号只开放少数模型，其余模型一律 402，原文点名。
+// ★免费档会漂移（p000051 同族），改名单时必须重新按 402 原文取数，并逐个原样实调：
+//   「在 402 名单里」≠「能调用」（p000089）、「目录在册」≠「能调用」（p000056）。
+//
+// ★2026-12-24 免费档**整体换血**（第 N 次，原样实调取自生产机 `probe-model.js`）：
+//   ① 上游把本账号可用的免费档换成了 GPT-6 全家——402 原文（现取）：
+//      "GPT-6 Luna, GPT-6.1 Terra, GPT-6.1 Sol and GPT-6.2 Sol."
+//      ⇒ **Recursive Flint v1.1 Free / GLM 5.3 Free / DeepSeek V4.1 Flash 1017 全部退档**。
+//   ② 退档的三个模型原样实调恒 **HTTP 400 `code=model_off`**
+//      （"is turned off on the Coarena Model API right now."），
+//      且 `GET /api/v1/models` 目录**已无这三个 id**（目录只剩 GPT-6 全家 7 个）——
+//      既不是容量不足（503 upstream_capacity，12-22 的形态），也不是参数错，
+//      而是**上游整批下线**（"turned off"），且**在链的那个槽（deepseek-1017）一起下线**。
+//   ③ 新名单里的 GPT-6 全家对本账号（HK）恒 **400 地域封锁**
+//      （"not available … accounts created in your country or region (HK)"，p000079 同族）
+//      ⇒ **本账号当前可用免费档为空**。
+//   ④ 另注：`/api/v1/status` 端点此刻返 503 `maintenance_mode`（响应头 x-coarena-maintenance: active、
+//      retry-after 300），但 chat API 是活的（无 key 直调返 401、鉴权通过后返 402/400 原文）——
+//      **不是 12-11 那种全 API 维护**（那时 chat 也返 maintenance_mode），别混为一谈。
+//
+// ⇒ 处置：六处活动调用点（入口/团队集/红队/评测×2/回放）统一摘除（`COARENA_ENABLED=false`），
+//   **真源与凭据 VOYAGE_COARENA 保留、不删**；活动清单清空（没有可调用的免费档模型）。
+//   恢复条件：402 名单里出现一个对本账号**既不 model_off、也不地域封锁**的模型，
+//   且按 p000056 三模式＋p000075 推理档实调通过 ⇒ 移入 `COARENA_FREE_MODELS`、
+//   同步名单快照与防漂移闸、把开关改回 true、部署本文件并重启 ingress。
+//
+// ★2026-12-22 免费档名单（已作废，留档以便对照漂移节奏）：
+//   "Recursive Flint v1.1 Free, GLM 5.3 Free, DeepSeek V4.1 Flash 1017,
 //    GPT-6 Luna, GPT-6.1 Terra, GPT-6.1 Sol and GPT-6.2 Sol."
-//   ⇒ **Ergo 1.0 已移出免费档**（12-22 原样实调恒 402）、luna/gemini-3-8-flash 不在名单内。
-//   2026-12-02 的旧名单（"GPT-6 Luna, Gemini 3.8 Flash, DeepSeek V4.1 Flash 1017 and Ergo 1.0"）
-//   已作废——免费档会漂移，改名单时必须重新按 402 原文取数（p000051 同族）。
-// 目录 /models 返回 24 个模型 ≠ 可调用（在册不等于免费）；新增模型前必须按免费档原样实调，
-// 不能只看目录或定价页。
-//
-// ★2026-12-22 新名单逐个原样实调结论（`probe-model.js`，生产机）——**名单 ≠ 可用**：
-//   - `deepseek-v4-1-flash-1017`（**唯一已接入**）：三模式通过（prompt_only 6/6、
-//     json_object 4/6——缺 2 条是上游 10rpm 限流 429 非解析失败、json_schema 6/6）⇒ 在链。
-//   - `gpt-6-luna` / `gpt-6-1-terra` / `gpt-6-1-sol` / `gpt-6-2-sol`：虽在免费档名单里，但
-//     对本账号（HK）恒返 HTTP 400 "not available on the Coarena Model API to accounts created
-//     in your country or region (HK)" ⇒ **账号侧地域封锁**（p000079 同族），参数与端点均绕不过
-//     ⇒ 不得入链（**新增的 GPT-6.x 全家同样被封锁**，别因它在 402 名单里就以为能用）。
-//   - `gpt-6-astra` / `gpt-6-2-astra` / `gpt-6-3-astra`：在目录里但**不在免费档** ⇒ 402 ⇒ 不得入链。
-//   - `recursive-flint-v1-1-free` / `glm-5-3-free`：在免费档名单里，但连续 6 次（约 10 分钟）
-//     恒 503 `upstream_capacity`（"The model provider is at capacity for Coarena right now"）⇒
-//     上游容量不足，**无法完成三模式验证** ⇒ 暂不入链（5xx 不判死，p000067），见下方候选表。
+//   ⇒ 当时 ergo-1-0 已移出免费档（恒 402），luna/gemini-3-8-flash 不在名单内。
+// ★2026-12-02 旧名单（"GPT-6 Luna, Gemini 3.8 Flash, DeepSeek V4.1 Flash 1017 and Ergo 1.0"）
+//   同样已作废——两天一小换、两天一大换，改名单必须重新按 402 原文取数。
 //
 // ★2026-12-02 地域封锁（p000079）：gpt-6-luna 与 gemini-3-8-flash 对本账号（HK）恒返
 //   HTTP 400 "model_region_restricted"——原文 "is not available on the Coarena Model API to
@@ -58,43 +69,63 @@ const COARENA_BASE_URL = 'https://coarena.ai/api/v1';
 // （p000078 同族）。实测 1500 空壳 6/8、3000 空壳 0/6 ⇒ 统一 3000。
 const COARENA_MAX_TOKENS = 3000;
 
-const COARENA_FREE_MODELS = Object.freeze({
-  // 键名即入口链 provider id（带模型后缀，避免健康度把多个模型记成一家）。
-  'coarena-deepseek': Object.freeze({ model: 'deepseek-v4-1-flash-1017', reasoningEffort: 'none', maxTokens: COARENA_MAX_TOKENS }),
-  // ★2026-12-22 免费档变更：上游把 ergo-1-0 移出免费档——原样实调恒 402
-  //   「Ergo 1.0 is not part of the free tier. Free accounts can use Recursive Flint v1.1 Free,
-  //    GLM 5.3 Free, DeepSeek V4.1 Flash 1017, GPT-6 Luna, GPT-6.1 Terra, GPT-6.1 Sol and GPT-6.2 Sol.」
-  //   ⇒ 摘除该槽（留在链上＝每次 failover 都白打一次 402）。新名单里的其它模型**未**按 p000056
-  //   做三模式与推理档实测 ⇒ 本班不补位（不把未验证的模型混进同一批上线）。
+// ★2026-12-24 活动清单**清空**：本账号当前可用免费档为空——
+//   12-22 在链的 `deepseek-v4-1-flash-1017` 与两个候选（flint-v1-1-free / glm-5-3-free）
+//   全部被上游整批下线（400 code=model_off，且已从 /models 目录移除）；
+//   402 名单里的 GPT-6 全家对本账号（HK）地域封锁 ⇒ 一个都调不通。
+//   ★清空而非「留死槽」：留槽＝每次 failover 白打一次硬 400，还会污染 provider-health
+//   与降级率口径（与 12-22 摘除 ergo-1-0 同一处置理由）。
+const COARENA_FREE_MODELS = Object.freeze({});
+
+// 评测/回放链单槽主模型（2026-12-04 曾改用 deepseek：sim 近 31 轮 deepseek 1 次失败、
+// ergo 21 次（9 空壳 + 11 503 + 1 截断））。
+// ★2026-12-24：活动清单清空 ⇒ 无主模型（null）。调用点全部经 `COARENA_ENABLED` 短路，
+//   不会解引用；启动期不变量（见文件末尾）保证「开关打开 ⇒ 主模型必在册」。
+const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'] || null;
+
+// ★开关：六处活动调用点（入口/团队集/红队/评测×2/回放）统一经它绕开 Coarena。
+//   2026-12-14：全 API 503 `maintenance_mode` ⇒ false（维护态，p000084）。
+//   2026-12-22：维护结束且 deepseek 三模式实调通过 ⇒ true。
+//   2026-12-24：免费档整体换血，本账号可用免费档为空（model_off + 地域封锁）
+//     ⇒ **再次 false**（真源与凭据保留不删）。
+const COARENA_ENABLED = false;
+
+// ★2026-12-24 在案候选（**全部不在活动清单**）：上游整批下线的三个模型，
+//   留案以便上游重新上架时按 p000056 三模式＋p000075 推理档复测后移入。
+//   state 记录最后一次实测的失效形态（复测时先看 state 再决定要不要试）：
+//   - 'model_off_400_removed_from_catalog'：上游整批下线（HTTP 400 code=model_off，
+//     且 /models 目录已无该 id）——**不是**容量不足（503）、**不是**参数错。
+//   - 'upstream_capacity_503'：上游容量不足（503，可自愈；p000067 不判死）。
+const COARENA_CANDIDATES = Object.freeze({
+  // 2026-12-22 在活动清单内、12-24 被整批下线（入口链上唯一那槽，sim 自 2026-12-22T20:43Z
+  // 起每轮恒 400 model_off，共 17 轮）。
+  'coarena-deepseek': Object.freeze({ model: 'deepseek-v4-1-flash-1017', state: 'model_off_400_removed_from_catalog', checkedAt: '2026-12-24' }),
+  // 12-22 的两个容量候选（当时 503 upstream_capacity）⇒ 12-24 复测已变成 model_off，
+  // 且同样被移出目录 ⇒ 状态恶化，仍不得入链。
+  'coarena-flint-v1-1': Object.freeze({ model: 'recursive-flint-v1-1-free', state: 'model_off_400_removed_from_catalog', checkedAt: '2026-12-24' }),
+  'coarena-glm-5-3': Object.freeze({ model: 'glm-5-3-free', state: 'model_off_400_removed_from_catalog', checkedAt: '2026-12-24' }),
 });
 
-// 评测/回放链单槽改用 deepseek（2026-12-04 实测：sim 近 31 轮 deepseek 1 次失败、ergo 21 次
-// （9 空壳 + 11 503 + 1 截断）；deepseek p50 0.76s、ergo 1.45s 且 503 容量错频繁）。
-// 2026-12-22：ergo 402 出免费档后入口链只余 deepseek 一槽（团队集轮转成员同此）。
-const COARENA_PRIMARY = COARENA_FREE_MODELS['coarena-deepseek'];
+// 启动期不变量：开关打开 ⇒ 活动清单与主模型必须齐备。
+// 否则会出现两种坏态：① 调用点解引用 null 主模型 ⇒ 运行期 TypeError；
+// ② 清单为空却开着开关 ⇒ 六处调用点以为接了 Coarena、实际零槽（静默空挂）。
+// 这里 fail-fast（require 即抛），比运行期崩在请求路径上更早也更明确。
+// 导出为函数以便测件直接验它（CO10：坏配置必须抛，不得静默通过）。
+function assertCoarenaConfig({ enabled, freeModels, primary }) {
+  if (!enabled) return;
+  if (Object.keys(freeModels || {}).length === 0 || !primary) {
+    throw new Error('coarena-free-models: COARENA_ENABLED=true 但活动清单/主模型缺失——'
+      + '先按 p000056 三模式＋p000075 推理档原样实调通过，再移入 COARENA_FREE_MODELS');
+  }
+}
 
-// ★2026-12-14 维护态摘除（p000084）：CoArena 自 12-11T18:36Z–20:36Z 起全 API 503
-//   `maintenance_mode`（响应头 x-coarena-maintenance: active，官网/文档端点同样 503），
-//   无公共状态页与官方 ETA。六处活动调用点（入口/团队集/红队/评测×2/回放）统一经本开关
-//   关闭；**真源与凭据 VOYAGE_COARENA 保留、不删**。
-//   恢复条件＝维护结束（503 消失）且按 p000056 原样实调三模式通过 ⇒ 改回 true，
-//   部署本文件并重启 ingress（其余脚本运行时读取，无需改代码）。
-// ★2026-12-22 恢复：维护已结束（503 消失，原样实调不再返 maintenance_mode），
-//   三模式复测 `deepseek-v4-1-flash-1017`——prompt_only 6/6 解析 6/6 分类正确（p50 1757ms）、
-//   json_object 4/6（缺 2 条是上游 10 rpm 限流 429，非解析失败）、json_schema 6/6（p50 826ms）
-//   ⇒ 恢复条件满足，开关改回 true（六处调用点一并恢复）。
-const COARENA_ENABLED = true;
-
-// ★2026-12-22 待验证候选（在免费档名单内，但**未完成三模式验证**⇒ 不得入链）：
-//   上游容量不足（503 upstream_capacity），属可自愈的瞬时态（p000067）⇒ 保留在案，
-//   容量恢复后按 p000056/p000075 三模式＋推理档实测通过再移入 COARENA_FREE_MODELS。
-//   ★这两个不在链里是**故意的**：把恒 503 的槽放进入口链＝每次 failover 白打一次 503。
-const COARENA_CANDIDATES = Object.freeze({
-  'coarena-flint-v1-1': Object.freeze({ model: 'recursive-flint-v1-1-free', state: 'upstream_capacity_503', checkedAt: '2026-12-22' }),
-  'coarena-glm-5-3': Object.freeze({ model: 'glm-5-3-free', state: 'upstream_capacity_503', checkedAt: '2026-12-22' }),
+assertCoarenaConfig({
+  enabled: COARENA_ENABLED,
+  freeModels: COARENA_FREE_MODELS,
+  primary: COARENA_PRIMARY,
 });
 
 module.exports = {
   COARENA_BASE_URL, COARENA_FREE_MODELS, COARENA_PRIMARY, COARENA_MAX_TOKENS, COARENA_ENABLED,
-  COARENA_CANDIDATES,
+  COARENA_CANDIDATES, assertCoarenaConfig,
 };
