@@ -47,6 +47,7 @@ jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
 |------|------|------|
 | 400 | 参数（推理档／max_tokens／json 模式） | 模型 id 是否写对全串 |
 | 400 且原文含 region/country/geo | **账号地域封锁**（p000079）——换模型/参数/端点/mode 全绕不过，技术侧无从解决 | 账号注册地区或联系供应商；补位另换模型 |
+| 400 且 `code=model_off`（原文 "…is turned off on the … API right now"） | **上游整批下线**（2026-12-24 CoArena 实例）——不是参数错、不是容量不足（那是 503） | `GET /models` 目录里该 id 是否已消失（消失＝整批下线的强信号）；**在链的槽要连着查**（p000090） |
 | 401/403 | **账号与权益**（是否需登录/激活，p000055） | key 是否轮换过（走 jinteng 取，p000065） |
 | 403 且 `code=tier_request_kind_not_entitled` | **先核对凭据**：服务端 env 是否当前 jinteng 值（轮换/改名会让旧 key 报 403/402，2026-12-04 OpenDesign 即此假象，p000083）；再查账号套餐/权益（目录缩水、402 余额不足） | 轮换/改名后三模式原样实调；确认账号侧才充值/换家 |
 | 402 | 账号余额/权益门槛（不是代码缺陷） | 402 原文点名的免费档名单（可能已增删，须按原文重核） |
@@ -60,6 +61,8 @@ jinteng run -e VOYAGO_SENSENOVA=VOYAGO_SENSENOVA -- \
 > **错误文案已按 provider id 归因**（t000074／p000087）：OpenAI 兼容家（入口除 agens 外全部）的错误文案是 `<provider id> http <status>`——此前统一写成 `agens http N`，会把 opendesign／cloudflare／openrouter 的错认成 agens（现网真踩过：provider-health 里 `opendesign-deepseek` 的 `lastError` 显示 `agens http 404`）。读 `lastError` 可直接按文案里的 id 归因；`status`／`code` 未改，失败分类不受影响。
 
 **免费池漂移是常态**（p000051）：`:free` 目录会随时增删，模型下架常回 **404「no provider serves this model anymore」**；换模型前按免费档原样实调，别把「目录仍在」当可用（p000056）。同一个 id 还可能只换小版本（如 flint-v1.0→v1.1），新版本仍须实测延迟与 json 模式再入槽。
+
+★**复测候选必须连在链的槽一起查**（p000090，2026-12-24 CoArena 实例）：上游换血（整批下线）时，**候补与在链的那个槽会一起失效**——只复测候补会漏掉「链上那颗哑雷」（链上槽每轮 failover 白打一次硬 400，污染 provider-health 与失败计数，而 `degraded` 全程 0 ⇒ **只看降级率/错误率看不出来**）。复测清单＝活动清单里的全部模型 ＋ 候补清单。另：换血的两条强信号＝**错误形态整体切换**（如 503→400 `model_off`）＋**`GET /models` 目录里 id 消失**（目录移除比「目录在册但不可调用」更强）。在链槽一旦确认硬失败即整段摘除（清单清空＋开关关闭），不留半死槽。
 
 **推理档是供应商×模型级硬约束**（p000075）：「某家支持 `reasoning_effort=none`」不能推广到「该家所有模型都支持」。每换一个模型都单独实测档位；推理 token 吃 `max_tokens` ⇒ 推理型 `max_tokens ≥ 900`（用 1500）。
 
